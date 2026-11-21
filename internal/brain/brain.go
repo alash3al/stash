@@ -69,6 +69,8 @@ type Config struct {
 	EmbeddingBackfillBatch         int
 	ProviderReranker               ProviderReranker
 	ProviderRerankCandidateLimit   int
+	// RecallMinScore drops results whose final Score is below this value (0 = off).
+	RecallMinScore float64
 
 	// EmbedderInfo and ReasonerInfo are credential-free descriptions of the
 	// configured providers, reported by Stats. Set by bootstrap.
@@ -104,6 +106,7 @@ func DefaultConfig() Config {
 		RecallHistoryRetention:         90 * 24 * time.Hour,
 		EmbeddingBackfillBatch:         25,
 		ProviderRerankCandidateLimit:   50,
+		RecallMinScore:                 DefaultRecallMinScore,
 		MaxRecordAttempts:              DefaultMaxRecordAttempts,
 		CycleReasonerCallCeiling:       DefaultCycleReasonerCallCeiling,
 	}
