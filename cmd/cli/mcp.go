@@ -158,33 +158,18 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		mcp.WithString("type", mcp.Description(render("forget_type_param"))),
 		mcp.WithString("namespaces", mcp.Description(render("namespaces_param"))),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		about := request.GetString("about", "")
-		nsRaw := request.GetString("namespaces", "/")
-		targetType := brain.ForgetTarget(request.GetString("type", ""))
-		id := int64(request.GetInt("id", 0))
-
-		ids, err := brain.ParseForgetIDs(request.GetString("ids", ""))
+		namespaces, input, err := parseMCPForgetRequest(request)
 		if err != nil {
 			return nil, err
 		}
-
-		var namespaces []string
-		for _, ns := range strings.Split(nsRaw, ",") {
-			if ns = strings.TrimSpace(ns); ns != "" {
-				namespaces = append(namespaces, ns)
-			}
-		}
-
-		result, err := bc.Brain.Forget(ctx, namespaces, brain.ForgetInput{
-			About:      about,
-			TargetType: targetType,
-			ID:         id,
-			IDs:        ids,
-		})
+		result, err := bc.Brain.Forget(ctx, namespaces, input)
 		if err != nil {
 			return nil, err
 		}
-		b, _ := json.Marshal(result)
+		b, err := json.Marshal(result)
+		if err != nil {
+			return nil, err
+		}
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
 	})
 

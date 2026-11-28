@@ -28,17 +28,6 @@ func TestParseForgetIDs(t *testing.T) {
 	}
 }
 
-func TestForgetResultRowsAffected(t *testing.T) {
-	r := ForgetResult{EpisodesAffected: 1, FactsAffected: 2}
-	if r.RowsAffected != 0 {
-		t.Fatalf("zero value RowsAffected should be 0 before commit path sets it")
-	}
-	r.RowsAffected = r.EpisodesAffected + r.FactsAffected
-	if r.RowsAffected != 3 {
-		t.Fatalf("want 3 rows, got %d", r.RowsAffected)
-	}
-}
-
 // TestForgetEpisodeExpiresSingleSourceFact documents TS-816: forgetting an episode must
 // soft-delete consolidated facts that only cited that episode.
 func TestForgetEpisodeExpiresSingleSourceFact(t *testing.T) {
@@ -219,6 +208,68 @@ func TestForgetFactByID(t *testing.T) {
 	}
 	if embedding != nil {
 		t.Fatalf("expected null embedding after forget, got %v", embedding)
+	}
+}
+
+// TestForgetByAboutSoftDeletesMatchingFact verifies that semantic `about` forget
+// selects and soft-deletes a matching consolidated fact when no episode matches.
+func TestForgetByAboutSoftDeletesMatchingFact(t *testing.T) {
+	dsn := os.Getenv("STASH_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("STASH_TEST_POSTGRES_DSN is not set")
+	}
+
+	ctx := context.Background()
+	const vectorDim = 3
+	pool, err := db.Open(ctx, dsn, "test-embedding", vectorDim)
+	if err != nil {
+		t.Fatalf("db open: %v", err)
+	}
+	defer pool.Close()
+
+	emb := &embedder.Fake{Dimensions: vectorDim}
+	q, err := queries.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := New(pool, emb, stubReasoner{}, q, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	nsSlug := fmt.Sprintf("/test/forget-about-fact-%d", time.Now().UnixNano())
+	var nsID int64
+	if err := pool.QueryRow(ctx,
+		"INSERT INTO namespaces (slug, name) VALUES ($1, $2) RETURNING id", nsSlug, "t",
+	).Scan(&nsID); err != nil {
+		t.Fatal(err)
+	}
+
+	text := "semantic-about-fact-" + nsSlug
+	vec, _ := emb.Embed(ctx, text)
+	var factID int64
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO facts (namespace_id, content, embedding, embedding_model, confidence, valid_from)
+		 VALUES ($1, $2, $3, $4, 0.85, now()) RETURNING id`,
+		nsID, text, pgvector.NewVector(vec), emb.Model(),
+	).Scan(&factID); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := b.Forget(ctx, []string{nsSlug}, ForgetInput{About: text})
+	if err != nil {
+		t.Fatalf("Forget by about failed: %v", err)
+	}
+	if result.FactsAffected != 1 || result.RowsAffected != 1 || result.EpisodesAffected != 0 {
+		t.Fatalf("expected 1 fact forgotten (RowsAffected=1), got %+v", result)
+	}
+
+	var deletedAt *time.Time
+	if err := pool.QueryRow(ctx, "SELECT deleted_at FROM facts WHERE id = $1", factID).Scan(&deletedAt); err != nil {
+		t.Fatal(err)
+	}
+	if deletedAt == nil {
+		t.Fatal("expected fact to be soft-deleted")
 	}
 }
 
