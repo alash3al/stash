@@ -8,8 +8,18 @@ Open source. Self-hosted. Works with any MCP-compatible agent.
 
 ---
 
-> **Don't want to self-host?**
-> **[usestash.io](https://usestash.io)** is the hosted cloud version — sign in with Google, copy one MCP URL, and you're done. Free to start.
+> ### Want persistent AI memory in 30 seconds — no Docker, no Postgres, no API keys?
+>
+> **[Stash Cloud (usestash.io)](https://usestash.io)** is the hosted version built for everyday cross-tool use — **free to start, no credit card required.**
+>
+> 1. Add one remote MCP URL to Claude, Claude Code, Cursor, Codex, OpenCode, or Replit:
+>    ```
+>    https://usestash.io/mcp
+>    ```
+> 2. Sign in and approve the connection (OAuth — per-app access you can revoke in one click).
+> 3. Get semantic search, structured folders, pinned project rules, live skills, version history, and shared team brains out of the box.
+>
+> Listed in the Official MCP Registry (`io.usestash/memory`) · **[Try Stash Cloud →](https://usestash.io)**
 
 ---
 
@@ -116,11 +126,21 @@ Stash is a cognitive layer between your AI agent and the world. Episodes become 
 
 A 9-stage consolidation pipeline turns raw observations into structured knowledge — facts, relationships, causal links, patterns, contradictions, goal tracking, failure patterns, and hypothesis verification. Each stage only processes new data since the last run.
 
-## Stash Cloud (Beta — Free)
+## Stash Cloud vs. Self-Hosted
 
-A hosted, multi-tenant version of Stash is available at **[usestash.io](https://usestash.io/)** and is currently free while in beta.
+For most people, **[Stash Cloud (usestash.io)](https://usestash.io)** is the fastest way to get persistent memory across every AI tool without maintaining a database, embeddings provider, or local server:
 
-The cloud version is written from scratch — it shares no code with this repository. It is designed from the ground up for scalability, multi-tenancy, and long-term sustainability as a product. Feature sets differ in both directions: some things available here aren't in the cloud, and vice versa.
+| | **Stash Cloud ([usestash.io](https://usestash.io))** | **Self-Hosted (this repo)** |
+|---|---|---|
+| **Setup** | Add `https://usestash.io/mcp` and sign in (OAuth) | Clone, configure `.env` + API keys, run Docker + Postgres |
+| **Transport** | Remote Streamable HTTP + OAuth (per-app revoke) | Local SSE (`http://localhost:8080/sse`) |
+| **Memory model** | Structured folders, semantic search, pinned project rules, live skills, version history | Episodes, facts, and 9-stage background consolidation |
+| **Teams & sharing** | Shared team brains with roles + consented brain-to-brain handovers | Single self-hosted instance |
+| **Cost** | Free personal tier (no ads, never trains on your data) | Your own infrastructure + LLM/embedding API bills |
+
+Stash Cloud is built from scratch as a multi-tenant hosted product and shares no code with this repository. This open-source repository stays Apache 2.0 for anyone who prefers to self-host locally (including fully offline with Ollama).
+
+**[Connect your AI to Stash Cloud →](https://usestash.io)**
 
 ## Learn More
 
