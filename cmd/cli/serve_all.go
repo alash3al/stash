@@ -13,7 +13,15 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// configureServeLogging routes routine service logs (e.g. Consolidation
+// completed) to stdout so log aggregators like Railway do not classify every
+// info line as @level:error.
+func configureServeLogging() {
+	log.SetOutput(os.Stdout)
+}
+
 func serveAllCmd(ctx context.Context, cmd *cli.Command) error {
+	configureServeLogging()
 	bc := getBootstrap(cmd)
 
 	httpHost := cmd.String("http-host")
