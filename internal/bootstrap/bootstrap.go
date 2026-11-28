@@ -102,6 +102,7 @@ func New(ctx context.Context) (*Context, error) {
 		ProviderRerankCandidateLimit:   cfg.ProviderRerankCandidateLimit,
 		MaxRecordAttempts:              cfg.MaxRecordAttempts,
 		CycleReasonerCallCeiling:       cfg.CycleReasonerCallCeiling,
+		EpisodeOnlyNamespacePrefixes:   brain.ParseEpisodeOnlyNamespacePrefixes(cfg.EpisodeOnlyNamespaces),
 		EmbedderInfo:                   brain.NewProviderInfo(cfg.OpenAIBaseURL, cfg.EmbeddingModel),
 		ReasonerInfo:                   brain.NewProviderInfo(reasonerBaseURL(cfg), cfg.ReasonerModel),
 	}

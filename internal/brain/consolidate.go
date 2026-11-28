@@ -127,15 +127,21 @@ func (b *Brain) ConsolidateByID(ctx context.Context, nsID int64) (ConsolidationR
 	}
 
 	// Stage 1: Episodes -> Facts (+ Stage 4: Contradiction detection)
-	if ctx.Err() == nil && reasonerReady() {
-		factsCreated, factsDeduped, episodesRead, llmCalls, contFound, contAuto, errs := bc.consolidateEpisodesToFacts(ctx, nsID, cp)
-		result.FactsCreated = factsCreated
-		result.FactsDeduplicated = factsDeduped
-		result.EpisodesRead = episodesRead
-		result.LLMCalls += llmCalls
-		result.ContradictionsFound = contFound
-		result.ContradictionsAutoResolved = contAuto
-		result.Errors = append(result.Errors, errs...)
+	if ctx.Err() == nil {
+		if !b.config.RunEpisodesToFactsConsolidation(namespaceSlug) {
+			episodesRead, errs := b.advanceEpisodeCheckpointWithoutConsolidation(ctx, nsID, cp)
+			result.EpisodesRead = episodesRead
+			result.Errors = append(result.Errors, errs...)
+		} else if reasonerReady() {
+			factsCreated, factsDeduped, episodesRead, llmCalls, contFound, contAuto, errs := bc.consolidateEpisodesToFacts(ctx, nsID, cp)
+			result.FactsCreated = factsCreated
+			result.FactsDeduplicated = factsDeduped
+			result.EpisodesRead = episodesRead
+			result.LLMCalls += llmCalls
+			result.ContradictionsFound = contFound
+			result.ContradictionsAutoResolved = contAuto
+			result.Errors = append(result.Errors, errs...)
+		}
 	}
 
 	// Stage 2: Facts -> Relationships
@@ -229,6 +235,57 @@ func (b *Brain) ConsolidateByID(ctx context.Context, nsID int64) (ConsolidationR
 }
 
 // --- Stage 1: Episodes -> Facts ---
+
+// advanceEpisodeCheckpointWithoutConsolidation advances the episode cursor without creating facts
+// (used for telemetry namespaces configured as episode-only).
+func (b *Brain) advanceEpisodeCheckpointWithoutConsolidation(ctx context.Context, nsID int64, cp *models.ConsolidationProgress) (read int, errs []string) {
+	sql, args, err := b.queries.FetchEpisodes(nsID, cp.LastEpisodeID, b.config.BatchSize)
+	if err != nil {
+		errs = append(errs, fmt.Sprintf("build fetch episodes: %v", err))
+		return
+	}
+
+	rows, err := b.pool.Query(ctx, sql, args...)
+	if err != nil {
+		errs = append(errs, fmt.Sprintf("fetch episodes: %v", err))
+		return
+	}
+	defer rows.Close()
+
+	var maxID int64
+	for rows.Next() {
+		// Only the id is needed to advance the cursor. embedding/embedding_model
+		// can be NULL (repeat-failure episodes), so scan through pointers: a
+		// value-typed pgvector destination makes NULL a scan error, which would
+		// leave the checkpoint stuck and re-fetch the same batch every cycle.
+		var (
+			id             int64
+			namespaceID    int64
+			content        string
+			embedding      *pgvector.Vector
+			embeddingModel *string
+			occurredAt     time.Time
+			createdAt      time.Time
+		)
+		if err := rows.Scan(&id, &namespaceID, &content, &embedding, &embeddingModel, &occurredAt, &createdAt); err != nil {
+			errs = append(errs, fmt.Sprintf("scan episode: %v", err))
+			continue
+		}
+		read++
+		if id > maxID {
+			maxID = id
+		}
+	}
+	if err := rows.Err(); err != nil {
+		errs = append(errs, fmt.Sprintf("episode rows: %v", err))
+		return
+	}
+
+	if len(errs) == 0 && maxID > cp.LastEpisodeID {
+		cp.LastEpisodeID = maxID
+	}
+	return
+}
 
 func (b *Brain) consolidateEpisodesToFacts(ctx context.Context, nsID int64, cp *models.ConsolidationProgress) (created, deduped, read, llmCalls, contradictionsFound, contradictionsAutoResolved int, errs []string) {
 	var outcome stageOutcome
