@@ -18,6 +18,7 @@ import (
 
 	"github.com/alash3al/stash/internal/bootstrap"
 	"github.com/alash3al/stash/internal/brain"
+	"github.com/alash3al/stash/internal/models"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/urfave/cli/v3"
@@ -44,7 +45,19 @@ func render(name string) string {
 	return buf.String()
 }
 
+type mcpContextReader interface {
+	GetContext(ctx context.Context, namespaceSlug string) (*models.Context, error)
+}
+
 func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
+	var ctxReader mcpContextReader
+	if bc != nil {
+		ctxReader = bc.Brain
+	}
+	return newMCPServerWithContextReader(bc, ctxReader)
+}
+
+func newMCPServerWithContextReader(bc *bootstrap.Context, ctxReader mcpContextReader) *server.MCPServer {
 	mcpServer := server.NewMCPServer("stash", version,
 		server.WithToolCapabilities(true),
 		server.WithDescription(render("server_description")),
@@ -244,20 +257,22 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 	mcpServer.AddTool(mcp.NewTool("get_context",
 		mcp.WithDescription(render("get_context_description")),
 		mcp.WithString("namespace", mcp.Description(render("context_namespace_param")), mcp.Required()),
+		mcp.WithBoolean("include_expired", mcp.Description(render("get_context_include_expired")), mcp.DefaultBool(false)),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		namespace := request.GetString("namespace", "")
 		if namespace == "" {
 			return nil, fmt.Errorf("namespace is required for context tools")
 		}
-		c, err := bc.Brain.GetContext(ctx, namespace)
+		includeExpired := request.GetBool("include_expired", false)
+		c, err := ctxReader.GetContext(ctx, namespace)
 		if err != nil {
 			return nil, err
 		}
-		if c == nil {
-			return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"focus": ""}`}}}, nil
+		text, err := marshalGetContextResult(c, includeExpired, time.Now().UTC())
+		if err != nil {
+			return nil, err
 		}
-		b, _ := json.Marshal(c)
-		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: text}}}, nil
 	})
 
 	mcpServer.AddTool(mcp.NewTool("clear_context",
