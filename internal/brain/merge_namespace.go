@@ -134,8 +134,12 @@ func (b *Brain) AdminMergeNamespace(ctx context.Context, fromSlug, intoSlug stri
 			moved_causal_link_ids, moved_context_ids, moved_goal_ids
 		) VALUES ($1, $2, false, $3, $4, $5, $6, $7, $8) RETURNING id`,
 		fromID, intoID,
-		result.Moved.EpisodeIDs, result.Moved.FactIDs, result.Moved.RelationshipIDs,
-		result.Moved.CausalLinkIDs, result.Moved.ContextIDs, result.Moved.GoalIDs,
+		nonNilIDSlice(result.Moved.EpisodeIDs),
+		nonNilIDSlice(result.Moved.FactIDs),
+		nonNilIDSlice(result.Moved.RelationshipIDs),
+		nonNilIDSlice(result.Moved.CausalLinkIDs),
+		nonNilIDSlice(result.Moved.ContextIDs),
+		nonNilIDSlice(result.Moved.GoalIDs),
 	).Scan(&logID)
 	if err != nil {
 		return result, fmt.Errorf("merge: write log: %w", err)
@@ -163,7 +167,7 @@ func (b *Brain) mergeTableRows(ctx context.Context, tx pgx.Tx, table, idCol stri
 			if fromHas > 0 {
 				return nil, fmt.Errorf("merge contexts: both namespaces have context rows; merge manually")
 			}
-			return nil, nil
+			return []int64{}, nil
 		}
 	}
 
@@ -202,4 +206,12 @@ func (b *Brain) lookupNamespaceRowID(ctx context.Context, slug string) (int64, e
 		return 0, fmt.Errorf("lookup namespace: %w", err)
 	}
 	return id, nil
+}
+
+// nonNilIDSlice ensures pgx encodes an empty PostgreSQL array as '{}' not NULL.
+func nonNilIDSlice(ids []int64) []int64 {
+	if ids == nil {
+		return []int64{}
+	}
+	return ids
 }
