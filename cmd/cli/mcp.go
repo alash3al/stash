@@ -45,7 +45,7 @@ func render(name string) string {
 }
 
 func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
-	mcpServer := server.NewMCPServer("stash", "0.2.8",
+	mcpServer := server.NewMCPServer("stash", version,
 		server.WithToolCapabilities(true),
 		server.WithDescription(render("server_description")),
 	)
@@ -152,23 +152,25 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 	mcpServer.AddTool(mcp.NewTool("forget",
 		mcp.WithDescription(render("forget_description")),
-		mcp.WithString("about", mcp.Description(render("forget_about")), mcp.Required()),
+		mcp.WithString("about", mcp.Description(render("forget_about"))),
+		mcp.WithNumber("id", mcp.Description(render("forget_id_param"))),
+		mcp.WithString("ids", mcp.Description(render("forget_ids_param"))),
+		mcp.WithString("type", mcp.Description(render("forget_type_param"))),
 		mcp.WithString("namespaces", mcp.Description(render("namespaces_param"))),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		about := request.GetString("about", "")
-		nsRaw := request.GetString("namespaces", "/")
-
-		var namespaces []string
-		for _, ns := range strings.Split(nsRaw, ",") {
-			if ns = strings.TrimSpace(ns); ns != "" {
-				namespaces = append(namespaces, ns)
-			}
-		}
-
-		if err := bc.Brain.ForgetEpisode(ctx, namespaces, about); err != nil {
+		namespaces, input, err := parseMCPForgetRequest(request)
+		if err != nil {
 			return nil, err
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"ok": true}`}}}, nil
+		result, err := bc.Brain.Forget(ctx, namespaces, input)
+		if err != nil {
+			return nil, err
+		}
+		b, err := json.Marshal(result)
+		if err != nil {
+			return nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
 	})
 
 	mcpServer.AddTool(mcp.NewTool("consolidate",
@@ -298,6 +300,19 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 			return nil, err
 		}
 		b, _ := json.Marshal(namespaces)
+		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
+	})
+
+	mcpServer.AddTool(mcp.NewTool("stats",
+		mcp.WithDescription(render("stats_description")),
+		mcp.WithReadOnlyHintAnnotation(true),
+	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		stats, err := bc.Brain.Stats(ctx)
+		if err != nil {
+			return nil, err
+		}
+		stats.Server = &brain.ServerInfo{Version: version, GitSHA: buildSHA()}
+		b, _ := json.Marshal(stats)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
 	})
 

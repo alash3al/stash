@@ -17,6 +17,7 @@ var (
 	ErrNamespaceNotFound = fmt.Errorf("brain: namespace not found — call create_namespace first")
 	ErrEpisodeNotFound   = fmt.Errorf("brain: episode not found")
 	ErrFactNotFound      = fmt.Errorf("brain: fact not found")
+	ErrMemoryNotFound    = fmt.Errorf("brain: matching episode or fact not found")
 	ErrEmptyContent      = fmt.Errorf("brain: content cannot be empty")
 	ErrContentTooLong    = fmt.Errorf("brain: content exceeds maximum length")
 	ErrInvalidPath       = fmt.Errorf("brain: namespace path must start with / and contain valid segments (lowercase alphanumeric, hyphens, underscores)")
@@ -71,6 +72,11 @@ type Config struct {
 	// RecallMinScore drops results whose final Score is below this value (0 = off).
 	RecallMinScore float64
 
+	// EmbedderInfo and ReasonerInfo are credential-free descriptions of the
+	// configured providers, reported by Stats. Set by bootstrap.
+	EmbedderInfo ProviderInfo
+	ReasonerInfo ProviderInfo
+
 	// MaxRecordAttempts bounds how many times one record may fail a stage for a
 	// permanent reason before the watermark is allowed past it. Zero uses
 	// DefaultMaxRecordAttempts.
@@ -79,6 +85,8 @@ type Config struct {
 	// CycleReasonerCallCeiling caps reasoner calls per namespace per cycle
 	// regardless of watermark state. Zero uses DefaultCycleReasonerCallCeiling.
 	CycleReasonerCallCeiling int
+
+	EpisodeOnlyNamespacePrefixes []string
 }
 
 func DefaultConfig() Config {

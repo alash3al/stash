@@ -116,6 +116,9 @@ type Config struct {
 	// it are omitted; an empty response sets below_threshold. See
 	// brain.DefaultRecallMinScore for how the default was chosen from evals/.
 	RecallMinScore float64 `env:"STASH_RECALL_MIN_SCORE" envDefault:"0.05"`
+
+	// Telemetry namespaces: episodes are retained but not promoted to durable facts.
+	EpisodeOnlyNamespaces string `env:"STASH_EPISODE_ONLY_NAMESPACES" envDefault:"/system/healthcheck,/projects/fleet"`
 }
 
 // ShadowEnabled reports whether a shadow embedding representation is configured.
