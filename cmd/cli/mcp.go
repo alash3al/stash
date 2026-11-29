@@ -122,8 +122,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		if err != nil {
 			return nil, err
 		}
-		v2 := strings.EqualFold(request.GetString("response_format", "legacy"), "v2")
-		b, err := brain.MarshalRecallJSON(resp, v2)
+		b, err := marshalRecallResponse(resp, request.GetString("response_format", ""), false)
 		if err != nil {
 			return nil, err
 		}

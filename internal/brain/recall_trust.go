@@ -100,10 +100,23 @@ func pairIsPreserved(a, b int64, preserved map[[2]int64]bool) bool {
 	return preserved[factPairKey(a, b)]
 }
 
+func protectedFactIDs(preservedPairs map[[2]int64]bool) map[int64]bool {
+	if len(preservedPairs) == 0 {
+		return nil
+	}
+	out := make(map[int64]bool, len(preservedPairs)*2)
+	for key := range preservedPairs {
+		out[key[0]] = true
+		out[key[1]] = true
+	}
+	return out
+}
+
 func dedupeRecallByEmbedding(results []RecallResult, embeddings map[memoryRef][]float32, preservedPairs map[[2]int64]bool) ([]RecallResult, int) {
 	if len(results) < 2 {
 		return results, 0
 	}
+	protected := protectedFactIDs(preservedPairs)
 	removed := make([]bool, len(results))
 	collapsed := 0
 	for i := 0; i < len(results); i++ {
@@ -134,9 +147,15 @@ func dedupeRecallByEmbedding(results []RecallResult, embeddings map[memoryRef][]
 			ti := recallResultTime(results[i])
 			tj := recallResultTime(results[j])
 			if tj.After(ti) {
+				if results[i].Type == "fact" && protected[results[i].ID] {
+					continue
+				}
 				removed[i] = true
 				collapsed++
 				break
+			}
+			if results[j].Type == "fact" && protected[results[j].ID] {
+				continue
 			}
 			removed[j] = true
 			collapsed++
@@ -335,32 +354,85 @@ func buildSupersessionPairs(factIDs []int64, contradictions []contradictionRow, 
 	return pairs
 }
 
+func supersessionComponentRoots(pairs []supersessionPair) map[int64]int64 {
+	parent := make(map[int64]int64)
+	var find func(int64) int64
+	find = func(x int64) int64 {
+		if parent[x] == 0 {
+			parent[x] = x
+		}
+		if parent[x] != x {
+			parent[x] = find(parent[x])
+		}
+		return parent[x]
+	}
+	union := func(a, b int64) {
+		ra, rb := find(a), find(b)
+		if ra != rb {
+			parent[rb] = ra
+		}
+	}
+	for _, p := range pairs {
+		union(p.OlderID, p.NewerID)
+	}
+	roots := make(map[int64]int64, len(parent))
+	for id := range parent {
+		roots[id] = find(id)
+	}
+	return roots
+}
+
 func applySupersessionRanking(results []RecallResult, pairs []supersessionPair, meta map[int64]factRecallMeta) {
 	if len(pairs) == 0 {
 		return
 	}
-	indexOf := make(map[int64]int)
-	for i, r := range results {
-		if r.Type == "fact" {
-			indexOf[r.ID] = i
+	roots := supersessionComponentRoots(pairs)
+	for _, pair := range pairs {
+		for _, id := range []int64{pair.OlderID, pair.NewerID} {
+			oi := -1
+			for i, r := range results {
+				if r.Type == "fact" && r.ID == id {
+					oi = i
+					break
+				}
+			}
+			if oi < 0 {
+				continue
+			}
+			oldLabel := formatFactTime(meta[pair.OlderID])
+			newLabel := formatFactTime(meta[pair.NewerID])
+			dates := []string{oldLabel, newLabel}
+			sort.Strings(dates)
+			results[oi].SupersessionDates = dates
 		}
 	}
-	for _, pair := range pairs {
-		oi, okOld := indexOf[pair.OlderID]
-		ni, okNew := indexOf[pair.NewerID]
-		if !okOld || !okNew {
+	byRoot := make(map[int64][]int)
+	for i, r := range results {
+		if r.Type != "fact" {
 			continue
 		}
-		oldLabel := formatFactTime(meta[pair.OlderID])
-		newLabel := formatFactTime(meta[pair.NewerID])
-		dates := []string{oldLabel, newLabel}
-		sort.Strings(dates)
-		results[oi].SupersessionDates = dates
-		results[ni].SupersessionDates = dates
-		if oi < ni {
-			results[oi], results[ni] = results[ni], results[oi]
-			indexOf[pair.OlderID] = ni
-			indexOf[pair.NewerID] = oi
+		root, ok := roots[r.ID]
+		if !ok {
+			continue
+		}
+		byRoot[root] = append(byRoot[root], i)
+	}
+	for _, indices := range byRoot {
+		if len(indices) < 2 {
+			continue
+		}
+		sort.Ints(indices)
+		members := make([]RecallResult, len(indices))
+		for k, idx := range indices {
+			members[k] = results[idx]
+		}
+		sort.SliceStable(members, func(a, b int) bool {
+			ta := factEffectiveTime(meta[members[a].ID])
+			tb := factEffectiveTime(meta[members[b].ID])
+			return ta.After(tb)
+		})
+		for k, idx := range indices {
+			results[idx] = members[k]
 		}
 	}
 }

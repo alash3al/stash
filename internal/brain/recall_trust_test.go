@@ -84,6 +84,38 @@ func TestDedupeRecallByEmbeddingKeepsNewestParaphrase(t *testing.T) {
 	}
 }
 
+func TestApplySupersessionRankingChainNewestFirst(t *testing.T) {
+	oldT := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	midT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	newT := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	results := []RecallResult{
+		{ID: 1, Type: "fact", ValidFrom: oldT.Format(time.RFC3339), Score: 0.99},
+		{ID: 2, Type: "fact", ValidFrom: midT.Format(time.RFC3339), Score: 0.98},
+		{ID: 3, Type: "fact", ValidFrom: newT.Format(time.RFC3339), Score: 0.97},
+	}
+	meta := map[int64]factRecallMeta{
+		1: {ValidFrom: &oldT},
+		2: {ValidFrom: &midT},
+		3: {ValidFrom: &newT},
+	}
+	pairs := []supersessionPair{{OlderID: 1, NewerID: 2}, {OlderID: 2, NewerID: 3}}
+	applySupersessionRanking(results, pairs, meta)
+	if results[0].ID != 3 || results[1].ID != 2 || results[2].ID != 1 {
+		t.Fatalf("newest must lead chain regardless of pair order, got %+v", results)
+	}
+	// Reverse pair slice order must not change outcome.
+	results2 := []RecallResult{
+		{ID: 1, Type: "fact", ValidFrom: oldT.Format(time.RFC3339), Score: 0.99},
+		{ID: 2, Type: "fact", ValidFrom: midT.Format(time.RFC3339), Score: 0.98},
+		{ID: 3, Type: "fact", ValidFrom: newT.Format(time.RFC3339), Score: 0.97},
+	}
+	reversed := []supersessionPair{{OlderID: 2, NewerID: 3}, {OlderID: 1, NewerID: 2}}
+	applySupersessionRanking(results2, reversed, meta)
+	if results2[0].ID != 3 {
+		t.Fatalf("reversed pair iteration must still rank newest first, got %+v", results2)
+	}
+}
+
 func TestApplySupersessionRankingPromotesNewerFact(t *testing.T) {
 	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	newT := time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)
@@ -195,6 +227,31 @@ func TestSupersessionPairKeysUseFactIDOrder(t *testing.T) {
 	preserved := supersessionPairKeys([]supersessionPair{{OlderID: 20, NewerID: 10}})
 	if !pairIsPreserved(10, 20, preserved) {
 		t.Fatal("pair lookup must use fact id order, not effective-date column order")
+	}
+}
+
+func TestDedupePreservesContradictionWithThirdNearDuplicate(t *testing.T) {
+	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	midT := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	newT := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	results := []RecallResult{
+		{ID: 10, Type: "fact", ValidFrom: oldT.Format(time.RFC3339), Score: 0.99},
+		{ID: 20, Type: "fact", ValidFrom: midT.Format(time.RFC3339), Score: 0.98},
+		{ID: 30, Type: "episode", OccurredAt: newT.Format(time.RFC3339), Score: 0.97},
+	}
+	embeddings := map[memoryRef][]float32{
+		{Type: "fact", ID: 10}: {1, 0, 0},
+		{Type: "fact", ID: 20}: {0.99, 0.05, 0},
+		{Type: "episode", ID: 30}: {0.98, 0.06, 0},
+	}
+	preserved := supersessionPairKeys([]supersessionPair{{OlderID: 10, NewerID: 20}})
+	out, _ := dedupeRecallByEmbedding(results, embeddings, preserved)
+	seen := map[int64]bool{}
+	for _, r := range out {
+		seen[r.ID] = true
+	}
+	if !seen[10] || !seen[20] {
+		t.Fatalf("protected contradiction must survive third near-duplicate, got %+v", out)
 	}
 }
 
