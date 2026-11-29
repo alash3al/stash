@@ -84,6 +84,18 @@ func (b *Brain) forgetByAbout(ctx context.Context, namespaceSlugs []string, quer
 		return result, err
 	}
 
+	// Exact content match before semantic search so health-check canaries (and any
+	// verbatim forget string) remove the intended row in crowded namespaces.
+	if exactID, exactErr := b.findExactEpisodeID(ctx, nsIDs, query); exactErr == nil {
+		part, err := b.forgetEpisodeByID(ctx, exactID)
+		if err != nil {
+			return result, err
+		}
+		if part.RowsAffected > 0 {
+			return part, nil
+		}
+	}
+
 	vec, err := b.embedder.Embed(ctx, query)
 	if err != nil {
 		return result, fmt.Errorf("embed: %w", err)
@@ -151,6 +163,33 @@ func (b *Brain) forgetByIDs(ctx context.Context, target ForgetTarget, ids []int6
 		result = result.add(part)
 	}
 	return result, nil
+}
+
+func (b *Brain) findExactEpisodeID(ctx context.Context, nsIDs []int64, content string) (int64, error) {
+	var id int64
+	var err error
+	if len(nsIDs) == 1 {
+		err = b.pool.QueryRow(ctx,
+			`SELECT id FROM episodes
+			 WHERE namespace_id = $1 AND deleted_at IS NULL AND content = $2
+			 ORDER BY id DESC LIMIT 1`,
+			nsIDs[0], content,
+		).Scan(&id)
+	} else {
+		err = b.pool.QueryRow(ctx,
+			`SELECT id FROM episodes
+			 WHERE namespace_id = ANY($1) AND deleted_at IS NULL AND content = $2
+			 ORDER BY id DESC LIMIT 1`,
+			nsIDs, content,
+		).Scan(&id)
+	}
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, ErrEpisodeNotFound
+		}
+		return 0, fmt.Errorf("lookup exact episode: %w", err)
+	}
+	return id, nil
 }
 
 func (b *Brain) findBestEpisode(ctx context.Context, nsIDs []int64, vec pgvector.Vector) (int64, float32, error) {

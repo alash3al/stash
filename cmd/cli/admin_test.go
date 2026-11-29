@@ -5,6 +5,21 @@ import (
 	"testing"
 )
 
+func TestAdminPurgeHealthProbesFlags(t *testing.T) {
+	c := adminPurgeHealthProbesCommand()
+	have := map[string]bool{}
+	for _, f := range c.Flags {
+		for _, n := range f.Names() {
+			have[n] = true
+		}
+	}
+	for _, n := range []string{"namespace", "backup", "dry-run", "apply"} {
+		if !have[n] {
+			t.Errorf("flag --%s not registered", n)
+		}
+	}
+}
+
 func TestAdminExpireFactsFlags(t *testing.T) {
 	c := adminExpireFactsCommand()
 	have := map[string]bool{}
