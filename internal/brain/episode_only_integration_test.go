@@ -173,16 +173,25 @@ func TestEpisodeOnlyNamespaceAdvancesPersistedCheckpointIntegration(t *testing.T
 	b, ctx := openEpisodeOnlyTestBrain(t, cfg)
 	nsID := createTestNamespace(t, b, ctx, slug)
 
+	vec := pgvector.NewVector([]float32{1, 0, 0})
+	episodes := []struct {
+		content string
+		vec     any
+		model   any
+	}{
+		{"healthcheck ping 0", vec, "test-embedding"},
+		{"healthcheck ping 1 (null embedding)", nil, nil},
+		{"healthcheck ping 2 (null embedding_model)", vec, nil},
+		{"healthcheck ping 3 (trailing embedded)", vec, "test-embedding"},
+	}
+
 	var maxID int64
-	for i := 0; i < 3; i++ {
-		// All episodes need vectors: fetch_episodes stops before any
-		// NULL-embedding episode so backfill can embed it first.
-		vec := pgvector.NewVector([]float32{1, 0, 0})
+	for _, ep := range episodes {
 		var id int64
 		if err := b.pool.QueryRow(ctx,
 			`INSERT INTO episodes (namespace_id, content, embedding, embedding_model, occurred_at)
-			 VALUES ($1, $2, $3, 'test-embedding', now()) RETURNING id`,
-			nsID, fmt.Sprintf("healthcheck ping %d", i), vec,
+			 VALUES ($1, $2, $3, $4, now()) RETURNING id`,
+			nsID, ep.content, ep.vec, ep.model,
 		).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
@@ -195,8 +204,8 @@ func TestEpisodeOnlyNamespaceAdvancesPersistedCheckpointIntegration(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.EpisodesRead != 3 {
-		t.Fatalf("episodes_read = %d, want 3 (errors: %v)", result.EpisodesRead, result.Errors)
+	if result.EpisodesRead != len(episodes) {
+		t.Fatalf("episodes_read = %d, want %d (errors: %v)", result.EpisodesRead, len(episodes), result.Errors)
 	}
 	if result.FactsCreated != 0 {
 		t.Fatalf("episode-only namespace created %d facts", result.FactsCreated)
