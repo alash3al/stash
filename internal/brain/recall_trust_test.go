@@ -5,6 +5,42 @@ import (
 	"time"
 )
 
+func TestApplyRecallMinScoreHybridPathUsesCosineNotRRF(t *testing.T) {
+	// Default recall always runs hybrid FTS when it matches; mergeHybridCandidates
+	// replaces Score with RRF (~0.08+). The floor must still drop weak cosines.
+	dense := []RecallResult{
+		{ID: 1, Type: "fact", SemanticScore: 0.012, Score: 0.012, RetrievalMode: "semantic", Content: "weak neighbor"},
+	}
+	lexical := []RecallResult{
+		{ID: 99, Type: "fact", Score: 0.25, RetrievalMode: "hybrid_lexical", Content: "TOL-3942"},
+	}
+	merged := mergeHybridCandidates(dense, lexical)
+	if merged[0].Score < 0.05 {
+		t.Fatalf("precondition: hybrid RRF score should exceed the floor, got %f", merged[0].Score)
+	}
+	for _, r := range merged {
+		if r.ID == 1 && r.SemanticScore >= float32(DefaultRecallMinScore) {
+			t.Fatalf("precondition: weak hit must stay below floor on cosine, got %f", r.SemanticScore)
+		}
+	}
+	out, below := applyRecallMinScore(merged, DefaultRecallMinScore)
+	if below {
+		t.Fatal("lexical-only hit must exempt the response from below_threshold")
+	}
+	if len(out) != 1 || out[0].ID != 99 {
+		t.Fatalf("weak cosine neighbor must be dropped despite RRF score, got below=%v %+v", below, out)
+	}
+
+	noiseOnly := mergeHybridCandidates(
+		[]RecallResult{{ID: 2, Type: "fact", SemanticScore: 0.012, Score: 0.012, RetrievalMode: "semantic"}},
+		[]RecallResult{{ID: 3, Type: "fact", Score: 0.1, RetrievalMode: "hybrid_lexical"}},
+	)
+	out, below = applyRecallMinScore(noiseOnly, DefaultRecallMinScore)
+	if below || len(out) != 1 || out[0].ID != 3 {
+		t.Fatalf("only lexical survivor expected (below=false), got below=%v %+v", below, out)
+	}
+}
+
 func TestApplyRecallMinScoreDropsNoiseAndSignalsEmpty(t *testing.T) {
 	// Regression for TS-3963: without a floor, nonsense queries return 0.0002–0.014
 	// cosine hits that agents treat as knowledge.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pgvector/pgvector-go"
@@ -28,13 +29,36 @@ type RecallResponse struct {
 	BelowThreshold bool `json:"below_threshold,omitempty"`
 }
 
+// recallRelevanceForFloor is the embedding cosine the STASH_RECALL_MIN_SCORE
+// cutoff is calibrated on (see DefaultRecallMinScore). Final Score may be
+// RRF-fused, provider-reranked, or utility-adjusted and must not be compared to
+// that floor. Lexical-only hybrid hits have no embedding relevance and are exempt.
+func recallRelevanceForFloor(r RecallResult) (float64, bool) {
+	if r.RetrievalMode == "hybrid_lexical" {
+		return 0, false
+	}
+	if r.SemanticScore > 0 || strings.HasPrefix(r.RetrievalMode, "semantic") {
+		return float64(r.SemanticScore), true
+	}
+	// Pre-hybrid candidates and unit fixtures: Score is still cosine.
+	if r.RetrievalMode == "" {
+		return float64(r.Score), true
+	}
+	return 0, false
+}
+
 func applyRecallMinScore(results []RecallResult, minScore float64) ([]RecallResult, bool) {
 	if minScore <= 0 || len(results) == 0 {
 		return results, false
 	}
 	filtered := results[:0]
 	for _, r := range results {
-		if float64(r.Score) >= minScore {
+		relevance, apply := recallRelevanceForFloor(r)
+		if !apply {
+			filtered = append(filtered, r)
+			continue
+		}
+		if relevance >= minScore {
 			filtered = append(filtered, r)
 		}
 	}
