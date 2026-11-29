@@ -95,11 +95,12 @@ func (b *Brain) RecallWithOptions(ctx context.Context, namespaces []string, quer
 
 	vec, err := b.embedder.Embed(ctx, embedder.QueryTextFor(b.embedder, query))
 	if err != nil {
-		lexical, lerr := b.recallLexical(ctx, nsIDs, query, limit)
+		lexFetch := rerankCandidateCap(limit, b.config.ProviderRerankCandidateLimit)
+		lexical, lerr := b.recallLexical(ctx, nsIDs, query, lexFetch)
 		if lerr != nil {
 			return RecallResponse{}, lerr
 		}
-		return b.applyRecallTrust(ctx, lexical, false)
+		return b.finishRecall(ctx, nsIDs, nil, lexical, limit, false, false, query, opts)
 	}
 
 	pgVec := pgvector.NewVector(vec)
@@ -269,37 +270,7 @@ func (b *Brain) RecallWithOptions(ctx context.Context, namespaces []string, quer
 
 	sortRecallResults(results)
 
-	results, err = b.augmentSupersessionCandidates(ctx, nsIDs, pgVec, results)
-	if err != nil {
-		return RecallResponse{}, err
-	}
-	sortRecallResults(results)
-
-	trust, err := b.applyRecallTrust(ctx, results, true)
-	if err != nil {
-		return RecallResponse{}, err
-	}
-	results = trust.Results
-
-	if len(results) > limit {
-		results = results[:limit]
-	}
-	trust.Results = results
-
-	if learningEnabled && len(results) > 0 {
-		impressionID, err := b.recordRecallImpression(ctx, nsIDs, query, opts.Caller, results)
-		if err != nil {
-			observability.RecordRecallLearningError("record_impression")
-		} else {
-			for i := range results {
-				results[i].ImpressionID = impressionID
-			}
-			trust.Results = results
-		}
-	}
-
-	observability.RecordRecall(len(results), learningEnabled)
-	return trust, nil
+	return b.finishRecall(ctx, nsIDs, &pgVec, results, limit, true, learningEnabled, query, opts)
 }
 
 const (
@@ -500,7 +471,8 @@ func (b *Brain) recallLexical(ctx context.Context, nsIDs []int64, query string, 
 			result.ValidFrom = validFrom.Format(time.RFC3339)
 		}
 		result.CreatedAt = createdAt.Format(time.RFC3339)
-		result.RetrievalMode = "lexical_degraded"
+		result.RetrievalMode = "hybrid_lexical"
+		result.LexicalMatch = true
 		results = append(results, result)
 	}
 	if err := rows.Err(); err != nil {

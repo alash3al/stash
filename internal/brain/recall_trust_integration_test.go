@@ -146,6 +146,18 @@ func TestRecallLimitOneReturnsNewestSupersedingFact(t *testing.T) {
 	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	newT := time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)
 	oldID, newID := int64(0), int64(0)
+	// Crowd the semantic top-24 with near-query decoys so the superseding fact is
+	// not in the initial vector pool; recall must augment by contradiction link.
+	for i := 0; i < 28; i++ {
+		noise := []float32{0.99, float32(0.01 * (float64(i%5) + 1)), 0}
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO facts (namespace_id, content, embedding, embedding_model, confidence, valid_from)
+			 VALUES ($1, $2, $3, 'test-embedding', 0.5, $4)`,
+			nsID, fmt.Sprintf("sponsor pricing decoy %d", i), pgvector.NewVector(noise), oldT,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, row := range []struct {
 		content string
 		vec     []float32
@@ -153,7 +165,7 @@ func TestRecallLimitOneReturnsNewestSupersedingFact(t *testing.T) {
 		id      *int64
 	}{
 		{"sponsor tiers legacy", []float32{1, 0, 0}, oldT, &oldID},
-		{"plan v2 sponsor tiers", []float32{0.75, 0.66, 0}, newT, &newID},
+		{"plan v2 sponsor tiers", []float32{0, 0, 1}, newT, &newID},
 	} {
 		if err := pool.QueryRow(ctx,
 			`INSERT INTO facts (namespace_id, content, embedding, embedding_model, confidence, valid_from, entity, property)
@@ -177,6 +189,89 @@ func TestRecallLimitOneReturnsNewestSupersedingFact(t *testing.T) {
 	}
 	if len(resp.Results) != 1 || resp.Results[0].ID != newID {
 		t.Fatalf("limit=1 must return newest superseding fact, got %+v", resp.Results)
+	}
+}
+
+// TestAugmentedFactsDoNotOutrankPipelineScores ensures contradiction-linked rows
+// inherit the anchor's ranking score instead of raw embedding cosine.
+func TestAugmentedFactsDoNotOutrankPipelineScores(t *testing.T) {
+	dsn := os.Getenv("STASH_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("STASH_TEST_POSTGRES_DSN is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Open(ctx, dsn, "test-embedding", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	q, err := queries.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := brain.DefaultConfig()
+	cfg.RecallMinScore = brain.DefaultRecallMinScore
+	br, err := brain.New(pool, fixedEmbedder{vector: []float32{1, 0, 0}}, noopReasoner{}, q, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+
+	slug := fmt.Sprintf("/recall-aug-rank-%d", time.Now().UnixNano())
+	nsID, err := br.CreateNamespace(ctx, slug, "aug rank", "integration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", nsID) }()
+
+	bestT := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	newT := time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)
+	var bestID, oldID, newID int64
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO facts (namespace_id, content, embedding, embedding_model, confidence, valid_from)
+		 VALUES ($1, $2, $3, 'test-embedding', 0.9, $4) RETURNING id`,
+		nsID, "unrelated top semantic hit", pgvector.NewVector([]float32{1, 0, 0}), bestT,
+	).Scan(&bestID); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		content string
+		vec     []float32
+		valid   time.Time
+		id      *int64
+	}{
+		{"sponsor tiers legacy anchor", []float32{0.88, 0.15, 0}, oldT, &oldID},
+		{"plan v2 sponsor tiers linked", []float32{0, 0, 1}, newT, &newID},
+	} {
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO facts (namespace_id, content, embedding, embedding_model, confidence, valid_from, entity, property)
+			 VALUES ($1, $2, $3, 'test-embedding', 0.9, $4, 'spokanewire', 'sponsor_tiers') RETURNING id`,
+			nsID, row.content, pgvector.NewVector(row.vec), row.valid,
+		).Scan(row.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO contradictions (namespace_id, old_fact_id, new_fact_id, entity, property, old_value, new_value)
+		 VALUES ($1, $2, $3, 'spokanewire', 'sponsor_tiers', 'v1', 'v2')`,
+		nsID, oldID, newID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := br.RecallWithOptions(ctx, []string{slug}, "sponsor pricing", 2, brain.RecallOptions{Caller: "integration-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Results) != 2 {
+		t.Fatalf("expected 2 results, got %+v", resp.Results)
+	}
+	if resp.Results[0].ID != bestID {
+		t.Fatalf("pipeline-ranked best match must stay first, got %+v", resp.Results)
+	}
+	if resp.Results[1].ID != newID {
+		t.Fatalf("second slot must be augmented superseding fact, got %+v", resp.Results)
 	}
 }
 

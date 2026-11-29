@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
 	"testing"
 
 	"github.com/alash3al/stash/internal/bootstrap"
@@ -29,21 +31,45 @@ func TestRecallCLIHandlerJSONShape(t *testing.T) {
 		Metadata: map[string]any{"bootstrapCtx": &bootstrap.Context{}},
 		Commands: []*cli.Command{recallSubcommand()},
 	}
-	root.Commands[0].Action = func(ctx context.Context, cmd *cli.Command) error {
-		var buf bytes.Buffer
-		if err := recallCmdToWriter(ctx, cmd, &buf); err != nil {
-			return err
-		}
-		assertJSONShape(t, bytes.TrimSpace(buf.Bytes()), cmd.Bool("v2-json") == false)
-		return nil
-	}
 
-	if err := root.Run(context.Background(), []string{"stash", "recall", "pricing"}); err != nil {
-		t.Fatalf("default array CLI recall: %v", err)
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		wantArray bool
+	}{
+		{"default", []string{"stash", "recall", "pricing"}, true},
+		{"v2", []string{"stash", "recall", "--v2-json", "pricing"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := captureCLIStdout(t, func() error {
+				return root.Run(context.Background(), tc.args)
+			})
+			assertJSONShape(t, body, tc.wantArray)
+		})
 	}
-	if err := root.Run(context.Background(), []string{"stash", "recall", "--v2-json", "pricing"}); err != nil {
-		t.Fatalf("v2 CLI recall: %v", err)
+}
+
+func captureCLIStdout(t *testing.T, run func() error) []byte {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
 	}
+	os.Stdout = w
+	runErr := run()
+	if closeErr := w.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	os.Stdout = old
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	return bytes.TrimSpace(buf.Bytes())
 }
 
 func TestRecallMCPToolHandlerJSONShape(t *testing.T) {
@@ -85,12 +111,17 @@ func TestRecallMCPToolHandlerJSONShape(t *testing.T) {
 
 func assertJSONShape(t *testing.T, body []byte, wantArray bool) {
 	t.Helper()
-	var probe map[string]json.RawMessage
-	isObject := json.Unmarshal(body, &probe) == nil
-	if wantArray && isObject {
-		t.Fatalf("expected bare array, got object %s", body)
+	var asArray []json.RawMessage
+	isArray := json.Unmarshal(body, &asArray) == nil
+	var asObject map[string]json.RawMessage
+	isObject := json.Unmarshal(body, &asObject) == nil
+	if wantArray {
+		if !isArray || isObject {
+			t.Fatalf("expected bare JSON array, got %s", body)
+		}
+		return
 	}
-	if !wantArray && !isObject {
-		t.Fatalf("expected v2 object, got %s", body)
+	if !isObject || isArray {
+		t.Fatalf("expected v2 JSON object, got %s", body)
 	}
 }

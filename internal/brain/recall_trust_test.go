@@ -270,8 +270,8 @@ func TestDedupePreservesContradictionWithThirdNearDuplicate(t *testing.T) {
 		{ID: 30, Type: "episode", OccurredAt: newT.Format(time.RFC3339), Score: 0.97},
 	}
 	embeddings := map[memoryRef][]float32{
-		{Type: "fact", ID: 10}: {1, 0, 0},
-		{Type: "fact", ID: 20}: {0.99, 0.05, 0},
+		{Type: "fact", ID: 10}:    {1, 0, 0},
+		{Type: "fact", ID: 20}:    {0.99, 0.05, 0},
 		{Type: "episode", ID: 30}: {0.98, 0.06, 0},
 	}
 	preserved := supersessionPairKeys([]supersessionPair{{OlderID: 10, NewerID: 20}})
