@@ -84,6 +84,36 @@ func TestDedupeRecallByEmbeddingKeepsNewestParaphrase(t *testing.T) {
 	}
 }
 
+func TestSupersessionDatesStableAcrossPairOrder(t *testing.T) {
+	oldT := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	midT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	newT := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	meta := map[int64]factRecallMeta{
+		1: {ValidFrom: &oldT},
+		2: {ValidFrom: &midT},
+		3: {ValidFrom: &newT},
+	}
+	run := func(pairOrder []supersessionPair) []string {
+		results := []RecallResult{
+			{ID: 1, Type: "fact", ValidFrom: oldT.Format(time.RFC3339)},
+			{ID: 2, Type: "fact", ValidFrom: midT.Format(time.RFC3339)},
+			{ID: 3, Type: "fact", ValidFrom: newT.Format(time.RFC3339)},
+		}
+		applySupersessionRanking(results, pairOrder, meta)
+		return append([]string(nil), results[1].SupersessionDates...)
+	}
+	a := run([]supersessionPair{{OlderID: 1, NewerID: 2}, {OlderID: 2, NewerID: 3}})
+	b := run([]supersessionPair{{OlderID: 2, NewerID: 3}, {OlderID: 1, NewerID: 2}})
+	if len(a) != 3 || len(b) != 3 {
+		t.Fatalf("middle fact should expose all three dates, a=%v b=%v", a, b)
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			t.Fatalf("supersession_dates must not depend on pair order, a=%v b=%v", a, b)
+		}
+	}
+}
+
 func TestApplySupersessionRankingChainNewestFirst(t *testing.T) {
 	oldT := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	midT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)

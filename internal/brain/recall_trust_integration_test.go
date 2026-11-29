@@ -111,6 +111,75 @@ func TestRecallTrustFloorAndDedupeIntegration(t *testing.T) {
 	}
 }
 
+// TestRecallLimitOneReturnsNewestSupersedingFact ensures limit=1 still promotes the
+// newer side when semantic search only ranks the stale fact in the first slot.
+func TestRecallLimitOneReturnsNewestSupersedingFact(t *testing.T) {
+	dsn := os.Getenv("STASH_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("STASH_TEST_POSTGRES_DSN is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Open(ctx, dsn, "test-embedding", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	q, err := queries.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := brain.DefaultConfig()
+	cfg.RecallMinScore = brain.DefaultRecallMinScore
+	br, err := brain.New(pool, fixedEmbedder{vector: []float32{1, 0, 0}}, noopReasoner{}, q, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+
+	slug := fmt.Sprintf("/recall-limit1-%d", time.Now().UnixNano())
+	nsID, err := br.CreateNamespace(ctx, slug, "limit1", "integration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", nsID) }()
+
+	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	newT := time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)
+	oldID, newID := int64(0), int64(0)
+	for _, row := range []struct {
+		content string
+		vec     []float32
+		valid   time.Time
+		id      *int64
+	}{
+		{"sponsor tiers legacy", []float32{1, 0, 0}, oldT, &oldID},
+		{"plan v2 sponsor tiers", []float32{0.75, 0.66, 0}, newT, &newID},
+	} {
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO facts (namespace_id, content, embedding, embedding_model, confidence, valid_from, entity, property)
+			 VALUES ($1, $2, $3, 'test-embedding', 0.9, $4, 'spokanewire', 'sponsor_tiers') RETURNING id`,
+			nsID, row.content, pgvector.NewVector(row.vec), row.valid,
+		).Scan(row.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO contradictions (namespace_id, old_fact_id, new_fact_id, entity, property, old_value, new_value)
+		 VALUES ($1, $2, $3, 'spokanewire', 'sponsor_tiers', 'v1', 'v2')`,
+		nsID, oldID, newID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := br.RecallWithOptions(ctx, []string{slug}, "sponsor pricing", 1, brain.RecallOptions{Caller: "integration-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Results) != 1 || resp.Results[0].ID != newID {
+		t.Fatalf("limit=1 must return newest superseding fact, got %+v", resp.Results)
+	}
+}
+
 // TestRecallSupersessionDetectionIntegration exercises the real contradictions
 // query and entity+property matching end to end: the older fact scores higher
 // but the newer one must come first, with both dates exposed.

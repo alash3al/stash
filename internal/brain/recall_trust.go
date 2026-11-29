@@ -387,24 +387,32 @@ func applySupersessionRanking(results []RecallResult, pairs []supersessionPair, 
 		return
 	}
 	roots := supersessionComponentRoots(pairs)
+	datesForFact := make(map[int64]map[string]struct{})
 	for _, pair := range pairs {
+		oldLabel := formatFactTime(meta[pair.OlderID])
+		newLabel := formatFactTime(meta[pair.NewerID])
 		for _, id := range []int64{pair.OlderID, pair.NewerID} {
-			oi := -1
-			for i, r := range results {
-				if r.Type == "fact" && r.ID == id {
-					oi = i
-					break
-				}
+			if datesForFact[id] == nil {
+				datesForFact[id] = make(map[string]struct{})
 			}
-			if oi < 0 {
-				continue
-			}
-			oldLabel := formatFactTime(meta[pair.OlderID])
-			newLabel := formatFactTime(meta[pair.NewerID])
-			dates := []string{oldLabel, newLabel}
-			sort.Strings(dates)
-			results[oi].SupersessionDates = dates
+			datesForFact[id][oldLabel] = struct{}{}
+			datesForFact[id][newLabel] = struct{}{}
 		}
+	}
+	for i, r := range results {
+		if r.Type != "fact" {
+			continue
+		}
+		set, ok := datesForFact[r.ID]
+		if !ok {
+			continue
+		}
+		list := make([]string, 0, len(set))
+		for d := range set {
+			list = append(list, d)
+		}
+		sort.Strings(list)
+		results[i].SupersessionDates = list
 	}
 	byRoot := make(map[int64][]int)
 	for i, r := range results {

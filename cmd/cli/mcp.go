@@ -103,30 +103,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		mcp.WithBoolean("learn", mcp.Description(render("recall_learn")), mcp.DefaultBool(true)),
 		mcp.WithString("response_format", mcp.Description(render("recall_response_format"))),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		query := request.GetString("query", "")
-		nsRaw := request.GetString("namespaces", "/")
-		limit := request.GetInt("limit", 10)
-		learn := request.GetBool("learn", true)
-
-		var namespaces []string
-		for _, ns := range strings.Split(nsRaw, ",") {
-			if ns = strings.TrimSpace(ns); ns != "" {
-				namespaces = append(namespaces, ns)
-			}
-		}
-
-		resp, err := bc.Brain.RecallWithOptions(ctx, namespaces, query, limit, brain.RecallOptions{
-			RecordOutcome: learn,
-			Caller:        "mcp",
-		})
-		if err != nil {
-			return nil, err
-		}
-		b, err := marshalRecallResponse(resp, request.GetString("response_format", ""), false)
-		if err != nil {
-			return nil, err
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
+		return handleRecallMCPTool(ctx, bc, request)
 	})
 
 	mcpServer.AddTool(mcp.NewTool("record_recall_feedback",

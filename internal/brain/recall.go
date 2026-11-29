@@ -120,6 +120,12 @@ func (b *Brain) RecallWithOptions(ctx context.Context, namespaces []string, quer
 			candidateLimit = 300
 		}
 	}
+	// Trust post-processing (supersession, dedupe) needs a multi-fact pool even when
+	// limit=1; final truncation happens after ranking.
+	minTrustCandidates := rerankCandidateCap(limit, b.config.ProviderRerankCandidateLimit)
+	if candidateLimit < minTrustCandidates {
+		candidateLimit = minTrustCandidates
+	}
 
 	// In learning mode both types are over-fetched before the unified rerank.
 	// With the feature disabled, preserve the legacy facts-first behavior.
@@ -261,6 +267,12 @@ func (b *Brain) RecallWithOptions(ctx context.Context, namespaces []string, quer
 		}
 	}
 
+	sortRecallResults(results)
+
+	results, err = b.augmentSupersessionCandidates(ctx, nsIDs, pgVec, results)
+	if err != nil {
+		return RecallResponse{}, err
+	}
 	sortRecallResults(results)
 
 	trust, err := b.applyRecallTrust(ctx, results, true)

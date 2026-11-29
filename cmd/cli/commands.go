@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -43,33 +44,7 @@ func rememberCmd(ctx context.Context, cmd *cli.Command) error {
 }
 
 func recallCmd(ctx context.Context, cmd *cli.Command) error {
-	args := cmd.Args()
-	if args.Len() == 0 {
-		return fmt.Errorf("query argument is required")
-	}
-	query := args.First()
-	if strings.TrimSpace(query) == "" {
-		return fmt.Errorf("query cannot be empty")
-	}
-
-	namespaces := cmd.StringSlice("namespaces")
-	limit := cmd.Int("limit")
-
-	bc := getBootstrap(cmd)
-	resp, err := bc.Brain.RecallWithOptions(ctx, namespaces, query, limit, brain.RecallOptions{
-		RecordOutcome: !cmd.Bool("no-learning"),
-		Caller:        "cli",
-	})
-	if err != nil {
-		return err
-	}
-
-	b, err := marshalRecallResponse(resp, "", cmd.Bool("v2-json"))
-	if err != nil {
-		return err
-	}
-	fmt.Println(string(b))
-	return nil
+	return recallCmdToWriter(ctx, cmd, os.Stdout)
 }
 
 func forgetCmd(ctx context.Context, cmd *cli.Command) error {
