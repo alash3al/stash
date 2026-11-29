@@ -64,8 +64,8 @@ func recallCmd(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	legacy := cmd.Bool("legacy-json")
-	b, err := brain.MarshalRecallJSON(resp, legacy)
+	v2 := cmd.Bool("v2-json")
+	b, err := brain.MarshalRecallJSON(resp, v2)
 	if err != nil {
 		return err
 	}

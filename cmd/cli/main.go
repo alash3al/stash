@@ -109,7 +109,7 @@ func main() {
 					&cli.StringSliceFlag{Name: "namespaces", Aliases: []string{"n"}, Usage: "Namespace paths to search (each includes descendants)"},
 					&cli.IntFlag{Name: "limit", Value: 10, Usage: "Max results"},
 					&cli.BoolFlag{Name: "no-learning", Usage: "Do not record this recall or apply learned utility"},
-					&cli.BoolFlag{Name: "legacy-json", Usage: "Marshal recall as the pre-v2 bare JSON array (omit trust metadata)"},
+					&cli.BoolFlag{Name: "v2-json", Usage: "Marshal recall as v2 object {results, duplicates_collapsed, below_threshold} (default is bare array)"},
 				},
 			},
 			{

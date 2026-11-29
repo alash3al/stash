@@ -51,7 +51,7 @@ func applyRecallMinScore(results []RecallResult, minScore float64) ([]RecallResu
 	if minScore <= 0 || len(results) == 0 {
 		return results, false
 	}
-	filtered := results[:0]
+	filtered := make([]RecallResult, 0, len(results))
 	for _, r := range results {
 		relevance, apply := recallRelevanceForFloor(r)
 		if !apply {
@@ -78,10 +78,17 @@ func recallResultTime(r RecallResult) time.Time {
 	return time.Time{}
 }
 
+func factPairKey(a, b int64) [2]int64 {
+	if a > b {
+		return [2]int64{b, a}
+	}
+	return [2]int64{a, b}
+}
+
 func supersessionPairKeys(pairs []supersessionPair) map[[2]int64]bool {
 	out := make(map[[2]int64]bool, len(pairs))
 	for _, p := range pairs {
-		out[[2]int64{p.OlderID, p.NewerID}] = true
+		out[factPairKey(p.OlderID, p.NewerID)] = true
 	}
 	return out
 }
@@ -90,11 +97,7 @@ func pairIsPreserved(a, b int64, preserved map[[2]int64]bool) bool {
 	if a == b {
 		return false
 	}
-	older, newer := a, b
-	if older > newer {
-		older, newer = newer, older
-	}
-	return preserved[[2]int64{older, newer}]
+	return preserved[factPairKey(a, b)]
 }
 
 func dedupeRecallByEmbedding(results []RecallResult, embeddings map[memoryRef][]float32, preservedPairs map[[2]int64]bool) ([]RecallResult, int) {

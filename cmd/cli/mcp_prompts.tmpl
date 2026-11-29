@@ -327,7 +327,7 @@ When true, request a privacy-preserving recall impression and apply bounded lear
 {{end}}
 
 {{define "recall_response_format"}}
-v2 (default) returns `{results, duplicates_collapsed, below_threshold}`. legacy returns the pre-v2 bare JSON array for consumers not yet on the v2 object.
+Default (omit or legacy) returns the bare JSON array. Set to v2 for `{results, duplicates_collapsed, below_threshold}`.
 {{end}}
 
 {{define "record_recall_feedback_description"}}

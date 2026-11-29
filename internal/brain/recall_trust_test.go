@@ -153,6 +153,51 @@ func TestApplyRecallMinScorePreservesLexicalMatchAfterProviderRerank(t *testing.
 	}
 }
 
+func TestApplyRecallMinScoreDoesNotMutateCallerSlice(t *testing.T) {
+	original := []RecallResult{
+		{ID: 1, Score: 0.01, SemanticScore: 0.01, RetrievalMode: "semantic"},
+		{ID: 2, Score: 0.9, SemanticScore: 0.9, RetrievalMode: "semantic"},
+	}
+	snapshot := append([]RecallResult(nil), original...)
+	kept, _ := applyRecallMinScore(original, DefaultRecallMinScore)
+	if len(kept) != 1 || kept[0].ID != 2 {
+		t.Fatalf("expected only strong fact kept, got %+v", kept)
+	}
+	if len(original) != len(snapshot) {
+		t.Fatalf("applyRecallMinScore must not shrink caller len, got %d want %d", len(original), len(snapshot))
+	}
+	for i := range snapshot {
+		if original[i].ID != snapshot[i].ID || original[i].Score != snapshot[i].Score {
+			t.Fatalf("caller slice mutated at %d: was %+v now %+v", i, snapshot[i], original[i])
+		}
+	}
+}
+
+func TestEpisodeFetchLimitDoesNotMutateFactCandidates(t *testing.T) {
+	original := []RecallResult{
+		{ID: 1, SemanticScore: 0.01, Score: 0.01, RetrievalMode: "semantic"},
+		{ID: 2, SemanticScore: 0.9, Score: 0.9, RetrievalMode: "semantic"},
+	}
+	snapshot := append([]RecallResult(nil), original...)
+	got := episodeFetchLimit(10, 50, original, DefaultRecallMinScore, false, false)
+	if got != 9 {
+		t.Fatalf("expected episode budget 9, got %d", got)
+	}
+	for i := range snapshot {
+		if original[i].ID != snapshot[i].ID {
+			t.Fatalf("episodeFetchLimit mutated facts at %d", i)
+		}
+	}
+}
+
+func TestSupersessionPairKeysUseFactIDOrder(t *testing.T) {
+	// Older by valid_from has the larger fact id (backdated insert).
+	preserved := supersessionPairKeys([]supersessionPair{{OlderID: 20, NewerID: 10}})
+	if !pairIsPreserved(10, 20, preserved) {
+		t.Fatal("pair lookup must use fact id order, not effective-date column order")
+	}
+}
+
 func TestDedupePreservesKnownContradictionPair(t *testing.T) {
 	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	newT := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
@@ -164,10 +209,10 @@ func TestDedupePreservesKnownContradictionPair(t *testing.T) {
 		{Type: "fact", ID: 10}: {1, 0, 0},
 		{Type: "fact", ID: 20}: {0.99, 0.01, 0},
 	}
-	preserved := supersessionPairKeys([]supersessionPair{{OlderID: 10, NewerID: 20}})
+	preserved := supersessionPairKeys([]supersessionPair{{OlderID: 20, NewerID: 10}})
 	out, collapsed := dedupeRecallByEmbedding(results, embeddings, preserved)
 	if collapsed != 0 || len(out) != 2 {
-		t.Fatalf("contradiction pair must survive dedupe, collapsed=%d len=%d", collapsed, len(out))
+		t.Fatalf("contradiction pair must survive dedupe (inverted id vs date order), collapsed=%d len=%d", collapsed, len(out))
 	}
 }
 

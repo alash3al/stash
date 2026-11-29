@@ -69,7 +69,7 @@ type Config struct {
 	EmbeddingBackfillBatch         int
 	ProviderReranker               ProviderReranker
 	ProviderRerankCandidateLimit   int
-	// RecallMinScore drops results whose final Score is below this value (0 = off).
+	// RecallMinScore drops results whose semantic cosine is below this value (0 = off).
 	RecallMinScore float64
 
 	// EmbedderInfo and ReasonerInfo are credential-free descriptions of the

@@ -5,25 +5,25 @@ import (
 	"testing"
 )
 
-func TestMarshalRecallJSONLegacyAndV2(t *testing.T) {
+func TestMarshalRecallJSONLegacyDefaultAndV2OptIn(t *testing.T) {
 	resp := RecallResponse{
 		Results:             []RecallResult{{ID: 1, Content: "hit"}},
 		DuplicatesCollapsed: 2,
 		BelowThreshold:      true,
 	}
-	legacy, err := MarshalRecallJSON(resp, true)
+	legacy, err := MarshalRecallJSON(resp, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var arr []RecallResult
 	if err := json.Unmarshal(legacy, &arr); err != nil {
-		t.Fatalf("legacy must marshal bare array, got %s: %v", legacy, err)
+		t.Fatalf("default must marshal bare array, got %s: %v", legacy, err)
 	}
 	if len(arr) != 1 || arr[0].ID != 1 {
-		t.Fatalf("legacy array mismatch: %+v", arr)
+		t.Fatalf("default array mismatch: %+v", arr)
 	}
 
-	v2, err := MarshalRecallJSON(resp, false)
+	v2, err := MarshalRecallJSON(resp, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,5 +33,15 @@ func TestMarshalRecallJSONLegacyAndV2(t *testing.T) {
 	}
 	if obj.DuplicatesCollapsed != 2 || !obj.BelowThreshold || len(obj.Results) != 1 {
 		t.Fatalf("v2 metadata missing: %+v", obj)
+	}
+}
+
+func TestMarshalRecallJSONNilResultsDefaultEmptyArray(t *testing.T) {
+	b, err := MarshalRecallJSON(RecallResponse{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "[]" {
+		t.Fatalf("nil results default to [], got %s", b)
 	}
 }
