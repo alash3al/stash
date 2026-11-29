@@ -41,3 +41,51 @@ func namespaceListCmd(ctx context.Context, cmd *cli.Command) error {
 	}
 	return printJSON(namespaces)
 }
+
+func namespaceRenameCmd(ctx context.Context, cmd *cli.Command) error {
+	if cmd.Args().Len() != 2 {
+		return fmt.Errorf("usage: namespace rename <old-slug> <new-slug>")
+	}
+	bc := getBootstrap(cmd)
+	if err := bc.Brain.RenameNamespace(ctx, cmd.Args().Get(0), cmd.Args().Get(1)); err != nil {
+		return err
+	}
+	return printJSON(map[string]any{"renamed": cmd.Args().Get(0), "to": cmd.Args().Get(1)})
+}
+
+func namespaceEditCmd(ctx context.Context, cmd *cli.Command) error {
+	if cmd.Args().Len() != 1 {
+		return fmt.Errorf("usage: namespace edit <slug> [--name N] [--description D]")
+	}
+	var name, desc *string
+	if cmd.IsSet("name") {
+		v := cmd.String("name")
+		name = &v
+	}
+	if cmd.IsSet("description") {
+		v := cmd.String("description")
+		desc = &v
+	}
+	if name == nil && desc == nil {
+		return fmt.Errorf("nothing to change: pass --name and/or --description")
+	}
+	bc := getBootstrap(cmd)
+	if err := bc.Brain.UpdateNamespaceDescription(ctx, cmd.Args().First(), name, desc); err != nil {
+		return err
+	}
+	return printJSON(map[string]any{"updated": cmd.Args().First()})
+}
+
+// namespaceMergeCmd moves all records from <src> into <dst>. Take a backup first
+// (pg_dump); the merge deletes no memories.
+func namespaceMergeCmd(ctx context.Context, cmd *cli.Command) error {
+	if cmd.Args().Len() != 2 {
+		return fmt.Errorf("usage: namespace merge <src-slug> <dst-slug>")
+	}
+	bc := getBootstrap(cmd)
+	res, err := bc.Brain.MergeNamespace(ctx, cmd.Args().Get(0), cmd.Args().Get(1))
+	if err != nil {
+		return err
+	}
+	return printJSON(res)
+}

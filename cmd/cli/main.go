@@ -78,6 +78,17 @@ func main() {
 							&cli.StringFlag{Name: "description", Usage: "Description"},
 						},
 					},
+					{Name: "rename", Usage: "Rename a namespace (and descendants): rename <old> <new>", Action: namespaceRenameCmd},
+					{
+						Name:   "edit",
+						Usage:  "Edit a namespace name/description: edit <slug>",
+						Action: namespaceEditCmd,
+						Flags: []cli.Flag{
+							&cli.StringFlag{Name: "name", Usage: "New display name"},
+							&cli.StringFlag{Name: "description", Usage: "New description"},
+						},
+					},
+					{Name: "merge", Usage: "Merge <src> into <dst>, deleting no memories (pg_dump first)", Action: namespaceMergeCmd},
 					{
 						Name:   "list",
 						Usage:  "List namespaces",

@@ -154,3 +154,122 @@ func (b *Brain) SaveConsolidationProgress(ctx context.Context, cp models.Consoli
 	}
 	return nil
 }
+
+// namespaceTables are tables with a plain (non-key) namespace_id column that move on merge.
+var namespaceTables = []string{
+	"episodes", "facts", "relationships", "patterns", "failures", "causal_links",
+	"contradictions", "hypotheses", "goals", "recall_impression_results", "memory_utility",
+}
+
+// UpdateNamespaceDescription sets the name and/or description of a namespace.
+// A nil pointer leaves that field unchanged.
+func (b *Brain) UpdateNamespaceDescription(ctx context.Context, slug string, name, description *string) error {
+	tag, err := b.pool.Exec(ctx,
+		"UPDATE namespaces SET name = COALESCE($2, name), description = COALESCE($3, description), updated_at = now() WHERE slug = $1",
+		slug, name, description)
+	if err != nil {
+		return fmt.Errorf("update namespace: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNamespaceNotFound
+	}
+	return nil
+}
+
+// RenameNamespace changes a namespace slug and re-prefixes its descendants.
+// It fails if the target slug (or any re-prefixed descendant) already exists.
+func (b *Brain) RenameNamespace(ctx context.Context, oldSlug, newSlug string) error {
+	if err := validatePath(newSlug); err != nil {
+		return err
+	}
+	if oldSlug == "/" || newSlug == "/" {
+		return fmt.Errorf("cannot rename the root namespace")
+	}
+	tx, err := b.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx,
+		`UPDATE namespaces SET slug = $2 || substr(slug, length($1)+1), updated_at = now()
+		 WHERE slug = $1 OR slug LIKE $1 || '/%'`, oldSlug, newSlug)
+	if err != nil {
+		return fmt.Errorf("rename namespace: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNamespaceNotFound
+	}
+	return tx.Commit(ctx)
+}
+
+// MergeResult reports row counts moved by MergeNamespace.
+type MergeResult struct {
+	Moved map[string]int64 `json:"moved"`
+}
+
+// MergeNamespace moves every record from src into dst in one transaction and
+// then removes the (now empty) src namespace row. No memories are deleted.
+// Per-namespace singleton rows (contexts, consolidation progress/quarantine)
+// move only when dst has none; otherwise dst's are kept and src's discarded,
+// since those are derived/checkpoint state, not memories.
+func (b *Brain) MergeNamespace(ctx context.Context, src, dst string) (*MergeResult, error) {
+	if src == dst {
+		return nil, fmt.Errorf("source and destination are the same")
+	}
+	tx, err := b.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	var srcID, dstID int64
+	for _, p := range []struct {
+		slug string
+		id   *int64
+	}{{src, &srcID}, {dst, &dstID}} {
+		if err := tx.QueryRow(ctx, "SELECT id FROM namespaces WHERE slug = $1", p.slug).Scan(p.id); err != nil {
+			if err == pgx.ErrNoRows {
+				return nil, fmt.Errorf("%w: %s", ErrNamespaceNotFound, p.slug)
+			}
+			return nil, err
+		}
+	}
+	var children int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM namespaces WHERE slug LIKE $1 || '/%'", src).Scan(&children); err != nil {
+		return nil, err
+	}
+	if children > 0 {
+		return nil, fmt.Errorf("source namespace %s has %d descendants; merge or rename them first", src, children)
+	}
+
+	res := &MergeResult{Moved: map[string]int64{}}
+	for _, t := range namespaceTables {
+		tag, err := tx.Exec(ctx, fmt.Sprintf("UPDATE %s SET namespace_id = $2 WHERE namespace_id = $1", t), srcID, dstID)
+		if err != nil {
+			return nil, fmt.Errorf("merge %s: %w", t, err)
+		}
+		res.Moved[t] = tag.RowsAffected()
+	}
+	if _, err := tx.Exec(ctx,
+		"UPDATE consolidation_quarantine SET namespace_id = $2 WHERE namespace_id = $1 AND NOT EXISTS (SELECT 1 FROM consolidation_quarantine q WHERE q.namespace_id = $2 AND q.stage = consolidation_quarantine.stage AND q.record_id = consolidation_quarantine.record_id)",
+		srcID, dstID); err != nil {
+		return nil, fmt.Errorf("merge quarantine: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"UPDATE contexts SET namespace_id = $2 WHERE namespace_id = $1 AND NOT EXISTS (SELECT 1 FROM contexts c WHERE c.namespace_id = $2)",
+		srcID, dstID); err != nil {
+		return nil, fmt.Errorf("merge contexts: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		"UPDATE recall_impressions SET namespace_ids = array_replace(namespace_ids, $1::bigint, $2::bigint) WHERE $1 = ANY(namespace_ids)",
+		srcID, dstID); err != nil {
+		return nil, fmt.Errorf("merge impressions: %w", err)
+	}
+	// Facts/episodes moved with their rows, so force re-consolidation checkpoint reset is unnecessary:
+	// dst's checkpoint stays; moved rows with lower ids may be re-read, which consolidation tolerates.
+	// Deleting src cascades only its leftover singleton/checkpoint rows.
+	if _, err := tx.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", srcID); err != nil {
+		return nil, fmt.Errorf("remove source namespace: %w", err)
+	}
+	return res, tx.Commit(ctx)
+}
