@@ -119,6 +119,35 @@ func validateContent(content string) error {
 	return nil
 }
 
+// NormalizePath is the exported form of normalizePath for MCP/CLI callers
+// that need the canonical slug in their response payload.
+func NormalizePath(path string) string {
+	return normalizePath(path)
+}
+
+// normalizePath makes agent-supplied namespace paths canonical:
+// trim space, lowercase, ensure a leading slash, collapse duplicate
+// slashes, and drop a trailing slash (except for root "/").
+// Agents often omit the leading slash ("projects/foo"); that used to
+// surface as an opaque MCP -32603 "Tool execution error".
+func normalizePath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "/"
+	}
+	path = strings.ToLower(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	for strings.Contains(path, "//") {
+		path = strings.ReplaceAll(path, "//", "/")
+	}
+	if path != "/" {
+		path = strings.TrimSuffix(path, "/")
+	}
+	return path
+}
+
 func validatePath(path string) error {
 	if path == "" || path == "/" {
 		return nil
@@ -190,6 +219,7 @@ func (b *Brain) resolveNamespaceIDs(ctx context.Context, paths []string) ([]int6
 	seen := make(map[int64]bool)
 
 	for _, p := range paths {
+		p = normalizePath(p)
 		if err := validatePath(p); err != nil {
 			return nil, fmt.Errorf("namespace %q: %w", p, err)
 		}

@@ -11,7 +11,10 @@ import (
 
 // CreateNamespace creates a new namespace with the given slug, name, and description.
 // Parent namespaces are auto-created with slug as name if they don't exist.
+// Slug is normalized first (leading slash, lowercase) so common agent
+// mistakes like "projects/foo" succeed as "/projects/foo".
 func (b *Brain) CreateNamespace(ctx context.Context, slug, name, description string) (int64, error) {
+	slug = normalizePath(slug)
 	if err := validatePath(slug); err != nil {
 		return 0, err
 	}

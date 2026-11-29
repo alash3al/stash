@@ -87,7 +87,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		id, err := bc.Brain.Remember(ctx, namespace, content, nil)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		result := map[string]any{"id": id, "message": "Memory remembered successfully"}
 		b, _ := json.Marshal(result)
@@ -113,7 +113,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		results, err := bc.Brain.Recall(ctx, namespaces, query, limit)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(results)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -135,7 +135,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		}
 
 		if err := bc.Brain.ForgetEpisode(ctx, namespaces, about); err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"ok": true}`}}}, nil
 	})
@@ -154,7 +154,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		ids, err := bc.Brain.ResolveNamespaceIDs(ctx, namespaces)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
 		var summaries []map[string]any
@@ -203,7 +203,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 			return nil, fmt.Errorf("namespace is required for context tools")
 		}
 		if err := bc.Brain.SetContext(ctx, namespace, focus, time.Now().UTC().Add(1*time.Hour)); err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"ok": true}`}}}, nil
 	})
@@ -218,7 +218,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		}
 		c, err := bc.Brain.GetContext(ctx, namespace)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		if c == nil {
 			return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"focus": ""}`}}}, nil
@@ -236,7 +236,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 			return nil, fmt.Errorf("namespace is required for context tools")
 		}
 		if err := bc.Brain.ClearContext(ctx, namespace); err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"ok": true}`}}}, nil
 	})
@@ -264,7 +264,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		namespaces, err := bc.Brain.ListNamespaces(ctx, patterns, page)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(namespaces)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -275,18 +275,26 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		mcp.WithString("slug", mcp.Description(render("create_namespace_slug")), mcp.Required()),
 		mcp.WithString("name", mcp.Description(render("create_namespace_name")), mcp.Required()),
 		mcp.WithString("description", mcp.Description(render("create_namespace_description_param"))),
+		mcp.WithString("parent_slug", mcp.Description(render("create_namespace_parent_slug"))),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		slug := request.GetString("slug", "")
+		parent := strings.TrimSpace(request.GetString("parent_slug", ""))
+		if parent != "" {
+			slug = brain.NormalizePath(parent + "/" + strings.Trim(slug, "/"))
+		} else {
+			slug = brain.NormalizePath(slug)
+		}
 		name := request.GetString("name", slug)
 		description := request.GetString("description", "")
 
 		id, err := bc.Brain.CreateNamespace(ctx, slug, name, description)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
+		b, _ := json.Marshal(map[string]any{"id": id, "slug": slug})
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{
 			Type: "text",
-			Text: fmt.Sprintf(`{"id": %d, "slug": "%s"}`, id, slug),
+			Text: string(b),
 		}}}, nil
 	})
 
@@ -311,7 +319,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		facts, err := bc.Brain.QueryFacts(ctx, namespaces, nil, nil, page)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(facts)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -338,7 +346,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		rels, err := bc.Brain.QueryRelationships(ctx, namespaces, page)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(rels)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -365,7 +373,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		contradictions, err := bc.Brain.ListContradictions(ctx, namespaces, page)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(contradictions)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -380,7 +388,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		resolution := request.GetString("resolution", "resolved")
 
 		if err := bc.Brain.ResolveContradiction(ctx, int64(id), resolution); err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"ok": true}`}}}, nil
 	})
@@ -406,7 +414,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		links, err := bc.Brain.ListCausalLinks(ctx, namespaces, page)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(links)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -426,12 +434,12 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		nsIDs, err := bc.Brain.ResolveNamespaceIDs(ctx, []string{namespace})
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
 		link, err := bc.Brain.CreateCausalLink(ctx, nsIDs[0], int64(causeID), int64(effectID), confidence)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(link)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -449,7 +457,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		chain, err := bc.Brain.TraceCausalChain(ctx, int64(factID), direction, maxDepth)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(chain)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -478,7 +486,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		hypotheses, err := bc.Brain.ListHypotheses(ctx, namespaces, status, page)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(hypotheses)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -508,12 +516,12 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		nsIDs, err := bc.Brain.ResolveNamespaceIDs(ctx, []string{namespace})
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
 		h, err := bc.Brain.CreateHypothesis(ctx, nsIDs[0], content, verificationPlan, confidence, sourceFactIDs)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(h)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -527,7 +535,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		h, f, err := bc.Brain.ConfirmHypothesis(ctx, int64(id))
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		result := map[string]any{
 			"hypothesis": h,
@@ -547,7 +555,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		h, err := bc.Brain.RejectHypothesis(ctx, int64(id), reason)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(h)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -583,7 +591,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		goals, err := bc.Brain.ListGoals(ctx, namespaces, status, parentID, page)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(goals)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -608,12 +616,12 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		nsIDs, err := bc.Brain.ResolveNamespaceIDs(ctx, []string{namespace})
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
 		g, err := bc.Brain.CreateGoal(ctx, nsIDs[0], content, parentID, priority)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(g)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -629,7 +637,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		g, err := bc.Brain.CompleteGoal(ctx, int64(id), notes)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(g)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -645,7 +653,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		g, err := bc.Brain.AbandonGoal(ctx, int64(id), notes)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(g)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -679,7 +687,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		failures, err := bc.Brain.ListFailures(ctx, namespaces, goalID, page)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(failures)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -706,12 +714,12 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 
 		nsIDs, err := bc.Brain.ResolveNamespaceIDs(ctx, []string{namespace})
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 
 		f, err := bc.Brain.CreateFailure(ctx, nsIDs[0], content, reason, lesson, goalID)
 		if err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		b, _ := json.Marshal(f)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
@@ -724,7 +732,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		id := request.GetInt("id", 0)
 
 		if err := bc.Brain.DeleteFailure(ctx, int64(id)); err != nil {
-			return nil, err
+			return mcp.NewToolResultError(err.Error()), nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"ok": true}`}}}, nil
 	})

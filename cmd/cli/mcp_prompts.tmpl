@@ -171,8 +171,9 @@ NEVER SKIP: no existing namespace fits the topic, or user introduces a genuinely
 GOOD: slug="/projects/stash" name="Stash" description="Persistent memory system for AI agents. Go + PostgreSQL + pgvector."
 GOOD: slug="/users/alice" name="Alice" description="Backend engineer. Prefers Go. Works on Stash. On Mohamed's team."
 GOOD: slug="/projects/myapp/backend" name="MyApp Backend" description="API service layer. Auth, search, and billing endpoints."
-BAD: slug="myapp" — missing leading slash
-BAD: slug="/MyApp" — uppercase not allowed in slugs
+GOOD: slug="agent-fence" parent_slug="/projects" — relative slug under an existing parent (joined + normalized).
+GOOD: slug="projects/foo" — leading slash is optional; stash normalizes to /projects/foo.
+BAD: slug="/MyApp" — uppercase letters / invalid characters still rejected after normalization.
 BAD: name="stash" description="" — empty description is useless to future sessions
 BAD: creating /projects when /projects/stash is what you need — be specific
 BAD: creating a duplicate of an existing namespace with a slightly different name
@@ -181,8 +182,12 @@ COST OF NOT CALLING: Memories dump into root or wrong namespace. Recall becomes 
 {{end}}
 
 {{define "create_namespace_slug"}}
-Path identifier. Must start with / and use lowercase, hyphen-separated segments.
-Good: /projects/stash-backend. Bad: projects/stash or /StashBackend or /projects/stash backend.
+Path identifier. Prefer absolute paths like /projects/stash-backend. Leading slash is optional (normalized). Lowercase hyphen-separated segments only. Relative leaf names are OK when parent_slug is set.
+Good: /projects/stash-backend. Also OK: projects/stash-backend. Bad: /StashBackend or /projects/stash backend.
+{{end}}
+
+{{define "create_namespace_parent_slug"}}
+Optional parent namespace path. When set, slug is treated as a leaf (or relative path) under this parent. Example: parent_slug=/projects + slug=agent-fence → /projects/agent-fence. Prefer this over inventing a full path when the parent already exists.
 {{end}}
 
 {{define "create_namespace_name"}}

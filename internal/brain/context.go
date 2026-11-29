@@ -11,6 +11,7 @@ import (
 
 // SetContext updates the working context for a namespace.
 func (b *Brain) SetContext(ctx context.Context, namespaceSlug, focus string, expiresAt time.Time) error {
+	namespaceSlug = normalizePath(namespaceSlug)
 	if err := validatePath(namespaceSlug); err != nil {
 		return err
 	}
@@ -36,6 +37,7 @@ func (b *Brain) SetContext(ctx context.Context, namespaceSlug, focus string, exp
 
 // GetContext returns the working context for a namespace.
 func (b *Brain) GetContext(ctx context.Context, namespaceSlug string) (*models.Context, error) {
+	namespaceSlug = normalizePath(namespaceSlug)
 	if err := validatePath(namespaceSlug); err != nil {
 		return nil, err
 	}
@@ -61,6 +63,7 @@ func (b *Brain) GetContext(ctx context.Context, namespaceSlug string) (*models.C
 
 // ClearContext removes the working context for a namespace.
 func (b *Brain) ClearContext(ctx context.Context, namespaceSlug string) error {
+	namespaceSlug = normalizePath(namespaceSlug)
 	if err := validatePath(namespaceSlug); err != nil {
 		return err
 	}

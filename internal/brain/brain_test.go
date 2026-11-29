@@ -2,6 +2,26 @@ package brain
 
 import "testing"
 
+func TestNormalizePath(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"", "/"},
+		{"/", "/"},
+		{"agent-fence", "/agent-fence"},
+		{"projects/agent-fence", "/projects/agent-fence"},
+		{"/Projects/Agent-Fence", "/projects/agent-fence"},
+		{"  /projects/foo/  ", "/projects/foo"},
+		{"//projects//foo//", "/projects/foo"},
+	}
+	for _, tt := range tests {
+		if got := normalizePath(tt.in); got != tt.want {
+			t.Errorf("normalizePath(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
 func TestEscapeLikePattern(t *testing.T) {
 	tests := []struct {
 		in   string

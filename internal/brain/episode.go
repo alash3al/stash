@@ -16,6 +16,7 @@ func (b *Brain) Remember(ctx context.Context, namespaceSlug, content string, occ
 	if err := validateContent(content); err != nil {
 		return 0, err
 	}
+	namespaceSlug = normalizePath(namespaceSlug)
 	if err := validatePath(namespaceSlug); err != nil {
 		return 0, err
 	}
@@ -53,7 +54,9 @@ func (b *Brain) ForgetEpisode(ctx context.Context, namespaceSlugs []string, quer
 	if err := validateContent(query); err != nil {
 		return err
 	}
-	for _, slug := range namespaceSlugs {
+	for i, slug := range namespaceSlugs {
+		slug = normalizePath(slug)
+		namespaceSlugs[i] = slug
 		if err := validatePath(slug); err != nil {
 			return err
 		}
