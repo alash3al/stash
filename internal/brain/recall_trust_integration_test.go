@@ -153,7 +153,7 @@ func TestRecallLimitOneReturnsNewestSupersedingFact(t *testing.T) {
 		if _, err := pool.Exec(ctx,
 			`INSERT INTO facts (namespace_id, content, embedding, embedding_model, confidence, valid_from)
 			 VALUES ($1, $2, $3, 'test-embedding', 0.5, $4)`,
-			nsID, fmt.Sprintf("sponsor pricing decoy %d", i), pgvector.NewVector(noise), oldT,
+			nsID, fmt.Sprintf("unrelated decoy filler %d", i), pgvector.NewVector(noise), oldT,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -241,7 +241,7 @@ func TestAugmentedFactsDoNotOutrankPipelineScores(t *testing.T) {
 		valid   time.Time
 		id      *int64
 	}{
-		{"sponsor tiers legacy anchor", []float32{0.88, 0.15, 0}, oldT, &oldID},
+		{"sponsor tiers legacy anchor", []float32{0.78, 0.63, 0.12}, oldT, &oldID},
 		{"plan v2 sponsor tiers linked", []float32{0, 0, 1}, newT, &newID},
 	} {
 		if err := pool.QueryRow(ctx,
@@ -271,7 +271,10 @@ func TestAugmentedFactsDoNotOutrankPipelineScores(t *testing.T) {
 		t.Fatalf("pipeline-ranked best match must stay first, got %+v", resp.Results)
 	}
 	if resp.Results[1].ID != newID {
-		t.Fatalf("second slot must be augmented superseding fact, got %+v", resp.Results)
+		t.Fatalf("second slot must be superseding fact (via augment or exempt floor), got %+v", resp.Results)
+	}
+	if resp.Results[1].Score >= resp.Results[0].Score {
+		t.Fatalf("superseding fact must not outrank pipeline leader")
 	}
 }
 

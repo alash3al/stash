@@ -23,7 +23,7 @@ func TestApplyRecallMinScoreHybridPathUsesCosineNotRRF(t *testing.T) {
 			t.Fatalf("precondition: weak hit must stay below floor on cosine, got %f", r.SemanticScore)
 		}
 	}
-	out, below := applyRecallMinScore(merged, DefaultRecallMinScore)
+	out, below := applyRecallMinScore(merged, DefaultRecallMinScore, nil)
 	if below {
 		t.Fatal("lexical-only hit must exempt the response from below_threshold")
 	}
@@ -35,7 +35,7 @@ func TestApplyRecallMinScoreHybridPathUsesCosineNotRRF(t *testing.T) {
 		[]RecallResult{{ID: 2, Type: "fact", SemanticScore: 0.012, Score: 0.012, RetrievalMode: "semantic"}},
 		[]RecallResult{{ID: 3, Type: "fact", Score: 0.1, RetrievalMode: "hybrid_lexical", LexicalMatch: true}},
 	)
-	out, below = applyRecallMinScore(noiseOnly, DefaultRecallMinScore)
+	out, below = applyRecallMinScore(noiseOnly, DefaultRecallMinScore, nil)
 	if below || len(out) != 1 || out[0].ID != 3 {
 		t.Fatalf("only lexical survivor expected (below=false), got below=%v %+v", below, out)
 	}
@@ -48,17 +48,17 @@ func TestApplyRecallMinScoreDropsNoiseAndSignalsEmpty(t *testing.T) {
 		{ID: 1, Score: 0.012, Content: "noise"},
 		{ID: 2, Score: 0.009, Content: "more noise"},
 	}
-	out, below := applyRecallMinScore(in, DefaultRecallMinScore)
+	out, below := applyRecallMinScore(in, DefaultRecallMinScore, nil)
 	if !below || len(out) != 0 {
 		t.Fatalf("expected below_threshold with empty results, got below=%v len=%d", below, len(out))
 	}
 
-	kept, below := applyRecallMinScore([]RecallResult{{ID: 3, Score: 0.9}}, DefaultRecallMinScore)
+	kept, below := applyRecallMinScore([]RecallResult{{ID: 3, Score: 0.9}}, DefaultRecallMinScore, nil)
 	if below || len(kept) != 1 {
 		t.Fatalf("expected strong hit to survive floor, got below=%v %+v", below, kept)
 	}
 
-	passThrough, below := applyRecallMinScore(in, 0)
+	passThrough, below := applyRecallMinScore(in, 0, nil)
 	if below || len(passThrough) != 2 {
 		t.Fatalf("STASH_RECALL_MIN_SCORE=0 must disable the floor, got below=%v len=%d", below, len(passThrough))
 	}
@@ -204,12 +204,24 @@ func TestBuildSupersessionPairsOrdersByTimeNotRowOrder(t *testing.T) {
 	}
 }
 
+func TestApplyRecallMinScoreExemptsSupersessionNewer(t *testing.T) {
+	exempt := map[int64]bool{2: true}
+	in := []RecallResult{
+		{ID: 1, Type: "fact", Score: 0.9, SemanticScore: 0.9, RetrievalMode: "semantic"},
+		{ID: 2, Type: "fact", Score: 0.01, SemanticScore: 0.01, RetrievalMode: "semantic"},
+	}
+	out, below := applyRecallMinScore(in, DefaultRecallMinScore, exempt)
+	if below || len(out) != 2 || out[1].ID != 2 {
+		t.Fatalf("newer in supersession pair must survive floor, got below=%v %+v", below, out)
+	}
+}
+
 func TestApplyRecallMinScorePreservesLexicalMatchAfterProviderRerank(t *testing.T) {
 	// Provider rerank overwrites retrieval_mode; lexical provenance must survive.
 	hit := []RecallResult{{
 		ID: 1, SemanticScore: 0.01, RetrievalMode: "semantic+provider_rerank", LexicalMatch: true,
 	}}
-	out, below := applyRecallMinScore(hit, DefaultRecallMinScore)
+	out, below := applyRecallMinScore(hit, DefaultRecallMinScore, nil)
 	if below || len(out) != 1 {
 		t.Fatalf("lexical match must exempt floor after rerank, got below=%v %+v", below, out)
 	}
@@ -221,7 +233,7 @@ func TestApplyRecallMinScoreDoesNotMutateCallerSlice(t *testing.T) {
 		{ID: 2, Score: 0.9, SemanticScore: 0.9, RetrievalMode: "semantic"},
 	}
 	snapshot := append([]RecallResult(nil), original...)
-	kept, _ := applyRecallMinScore(original, DefaultRecallMinScore)
+	kept, _ := applyRecallMinScore(original, DefaultRecallMinScore, nil)
 	if len(kept) != 1 || kept[0].ID != 2 {
 		t.Fatalf("expected only strong fact kept, got %+v", kept)
 	}

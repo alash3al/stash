@@ -34,7 +34,7 @@ type RecallResponse struct {
 // RRF-fused, provider-reranked, or utility-adjusted and must not be compared to
 // that floor. Lexical-only hybrid hits have no embedding relevance and are exempt.
 func recallRelevanceForFloor(r RecallResult) (float64, bool) {
-	if r.LexicalMatch || r.RetrievalMode == "hybrid_lexical" {
+	if r.SupersessionAugment || r.LexicalMatch || r.RetrievalMode == "hybrid_lexical" {
 		return 0, false
 	}
 	if r.SemanticScore > 0 || strings.HasPrefix(r.RetrievalMode, "semantic") {
@@ -47,12 +47,16 @@ func recallRelevanceForFloor(r RecallResult) (float64, bool) {
 	return 0, false
 }
 
-func applyRecallMinScore(results []RecallResult, minScore float64) ([]RecallResult, bool) {
+func applyRecallMinScore(results []RecallResult, minScore float64, floorExempt map[int64]bool) ([]RecallResult, bool) {
 	if minScore <= 0 || len(results) == 0 {
 		return results, false
 	}
 	filtered := make([]RecallResult, 0, len(results))
 	for _, r := range results {
+		if floorExempt != nil && floorExempt[r.ID] {
+			filtered = append(filtered, r)
+			continue
+		}
 		relevance, apply := recallRelevanceForFloor(r)
 		if !apply {
 			filtered = append(filtered, r)
@@ -454,13 +458,6 @@ func (b *Brain) applyRecallTrust(ctx context.Context, results []RecallResult, ap
 		return resp, nil
 	}
 
-	if applyFloor {
-		resp.Results, resp.BelowThreshold = applyRecallMinScore(resp.Results, b.config.RecallMinScore)
-	}
-	if len(resp.Results) == 0 {
-		return resp, nil
-	}
-
 	var factIDs []int64
 	for _, r := range resp.Results {
 		if r.Type == "fact" {
@@ -468,6 +465,7 @@ func (b *Brain) applyRecallTrust(ctx context.Context, results []RecallResult, ap
 		}
 	}
 	var preservePairs map[[2]int64]bool
+	floorExempt := make(map[int64]bool)
 	if len(factIDs) >= 2 {
 		meta, err := b.loadFactRecallMeta(ctx, factIDs)
 		if err != nil {
@@ -478,6 +476,16 @@ func (b *Brain) applyRecallTrust(ctx context.Context, results []RecallResult, ap
 			return RecallResponse{}, err
 		}
 		preservePairs = supersessionPairKeys(pairs)
+		for _, p := range pairs {
+			floorExempt[p.NewerID] = true
+		}
+	}
+
+	if applyFloor {
+		resp.Results, resp.BelowThreshold = applyRecallMinScore(resp.Results, b.config.RecallMinScore, floorExempt)
+	}
+	if len(resp.Results) == 0 {
+		return resp, nil
 	}
 
 	embeddings, err := b.loadRecallEmbeddings(ctx, resp.Results)

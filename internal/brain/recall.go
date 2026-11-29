@@ -38,6 +38,10 @@ type RecallResult struct {
 	// LexicalMatch is true when full-text search surfaced this hit. Survives
 	// hybrid merge and provider rerank so the cosine floor does not drop it.
 	LexicalMatch bool `json:"lexical_match,omitempty"`
+	// SupersessionAugment marks facts pulled in by contradiction/entity link for
+	// trust post-processing; they may have weak query cosine but must not be
+	// dropped before supersession runs.
+	SupersessionAugment bool `json:"-"`
 }
 
 // RecallOptions controls the additive learning ledger. Zero-value options keep
@@ -294,7 +298,7 @@ func episodeFetchLimit(limit, candidateLimit int, facts []RecallResult, minScore
 	}
 	kept := facts
 	if minScore > 0 {
-		kept, _ = applyRecallMinScore(facts, minScore)
+		kept, _ = applyRecallMinScore(facts, minScore, nil)
 	}
 	episodeLimit := limit - len(kept)
 	if episodeLimit < 0 {
@@ -404,10 +408,14 @@ func mergeHybridCandidates(dense, lexical []RecallResult) []RecallResult {
 		ref := memoryRef{Type: r.Type, ID: r.ID}
 		rrfScore[ref] += 1.0 / (rrfK + float64(i+1))
 		if idx, exists := byRef[ref]; exists {
-			if merged[idx].RetrievalMode == "semantic" {
-				merged[idx].RetrievalMode = "semantic+hybrid"
-			}
 			merged[idx].LexicalMatch = true
+			if merged[idx].RetrievalMode == "semantic" {
+				if merged[idx].SemanticScore < DefaultRecallMinScore {
+					merged[idx].RetrievalMode = "hybrid_lexical"
+				} else {
+					merged[idx].RetrievalMode = "semantic+hybrid"
+				}
+			}
 			continue
 		}
 		r.LexicalMatch = true

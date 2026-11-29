@@ -113,21 +113,19 @@ func (b *Brain) augmentSupersessionCandidates(ctx context.Context, nsIDs []int64
 		}
 		present[id] = true
 		r := RecallResult{
-			ID:            id,
-			NamespaceID:   namespaceID,
-			Content:       content,
-			Confidence:    confidence,
-			Score:         anchor.Score,
-			SemanticScore: semanticScore,
-			Type:          "fact",
-			RetrievalMode: anchor.RetrievalMode,
-			CreatedAt:     createdAt.Format(time.RFC3339),
+			ID:                  id,
+			NamespaceID:         namespaceID,
+			Content:             content,
+			Confidence:          confidence,
+			Score:               anchor.Score,
+			SemanticScore:       semanticScore,
+			Type:                "fact",
+			RetrievalMode:       anchor.RetrievalMode,
+			SupersessionAugment: true,
+			CreatedAt:           createdAt.Format(time.RFC3339),
 		}
 		if validFrom != nil {
 			r.ValidFrom = validFrom.Format(time.RFC3339)
-		}
-		if anchor.LexicalMatch {
-			r.LexicalMatch = true
 		}
 		results = append(results, r)
 	}
