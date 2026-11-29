@@ -206,6 +206,46 @@ Good: 'Persistent memory system built in Go with PostgreSQL and pgvector. Stores
 Bad: 'memory stuff' or 'project things' or leaving it empty.
 {{end}}
 
+{{define "edit_namespace_description"}}
+Updates the name and/or description of an existing namespace. Does not move memories.
+{{end}}
+
+{{define "rename_namespace_description"}}
+Renames a namespace slug and re-prefixes descendants. Fails if the target slug already exists.
+{{end}}
+
+{{define "merge_namespace_description"}}
+Moves all memory rows from src into dst in one transaction, then removes the empty src row. No memories are deleted. Take a database backup first.
+{{end}}
+
+{{define "merge_namespace_src"}}
+Source namespace slug to merge from (must have no child namespaces).
+{{end}}
+
+{{define "merge_namespace_dst"}}
+Destination namespace slug that will receive all rows from src.
+{{end}}
+
+{{define "rename_namespace_old"}}
+Existing namespace slug.
+{{end}}
+
+{{define "rename_namespace_new"}}
+New slug for the namespace and its descendants.
+{{end}}
+
+{{define "edit_namespace_slug"}}
+Namespace slug to edit.
+{{end}}
+
+{{define "edit_namespace_name"}}
+Optional new display name; omit to leave unchanged.
+{{end}}
+
+{{define "edit_namespace_description_param"}}
+Optional new description; omit to leave unchanged, pass an empty string to clear it.
+{{end}}
+
 
 {{define "remember_description"}}
 Permanently stores an observation (episode) into memory. Raw, immutable, timestamped.

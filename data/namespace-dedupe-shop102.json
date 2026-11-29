@@ -1,0 +1,20 @@
+{
+  "merges": [
+    {"src": "/projects/hartwig-co", "dst": "/projects/hartwigco"},
+    {"src": "/projects/jerameyos", "dst": "/projects/jeramey-os"},
+    {"src": "/projects/jeremyjames-os", "dst": "/projects/jeramey-os"},
+    {"src": "/projects/modernbees-farm", "dst": "/projects/modern-bees"},
+    {"src": "/projects/modernbees", "dst": "/projects/modern-bees"},
+    {"src": "/projects/westporch", "dst": "/projects/west-porch"},
+    {"src": "/projects/tech-hub", "dst": "/projects/techhub"},
+    {"src": "/projects/t4-devco", "dst": "/projects/t4devco"},
+    {"src": "/clients/t4devco", "dst": "/projects/t4devco"},
+    {"src": "/projects/motion-control", "dst": "/projects/motion/control"}
+  ],
+  "scrub_descriptions": [
+    "/projects/t4devco",
+    "/projects/tolowa-gallery",
+    "/projects/spokanewire"
+  ],
+  "description_patches": []
+}
