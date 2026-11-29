@@ -18,7 +18,11 @@ services:
 
   # Stash MCP server + background consolidation
   stash:
-    build: .
+    build:
+      context: .
+      args:
+        # GIT_SHA=$(git rev-parse HEAD) docker compose build
+        GIT_SHA: ${GIT_SHA:-}
     command: ["mcp", "serve", "--host", "0.0.0.0", "--port", "8080", "--with-consolidation"]
     ports:
       - "8080:8080"

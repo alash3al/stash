@@ -24,13 +24,15 @@ COPY . .
 ARG TARGETOS
 ARG TARGETARCH
 # Optional: stamped into the binary and reported by the MCP `stats` tool.
+# scripts/build-sha.sh picks between these and a REVISION file.
 ARG GIT_SHA=""
+ARG RAILWAY_GIT_COMMIT_SHA=""
 
 # 4. Build the binary.
 # CGO_ENABLED=0 creates a fully static binary (no C library dependencies).
 # -ldflags="-s -w" strips debug info for a smaller binary.
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
-    -ldflags="-s -w -X main.gitSHA=${GIT_SHA}" \
+    -ldflags="-s -w -X main.gitSHA=$(sh scripts/build-sha.sh)" \
     -o /out/stash \
     ./cmd/cli/
 

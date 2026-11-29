@@ -118,6 +118,13 @@ Atlas Cloud docs: [https://www.atlascloud.ai/docs](https://www.atlascloud.ai/doc
 - Confirm the embedding and reasoner model names match what your provider exposes.
 - Atlas Cloud users should use `https://api.atlascloud.ai/v1` and a valid API key.
 
+## Deploying to Railway
+
+Run `scripts/deploy-railway.sh` from a clone that is linked to the project
+(`railway link`). It uploads one committed revision and stamps its git SHA, which
+`stats` then reports. A bare `railway up` uploads no git history, so the build
+cannot know its commit and reports `git_sha` as `unknown`.
+
 ## Next steps
 
 - Explore namespaces: `list_namespaces`, `create_namespace`
