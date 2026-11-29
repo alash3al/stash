@@ -44,10 +44,11 @@ func TestRecordRecallImpressionBatchIntegration(t *testing.T) {
 	defer b.Close()
 
 	slug := fmt.Sprintf("/impression-batch-test-%d", time.Now().UnixNano())
-	nsID, err := b.CreateNamespace(ctx, slug, "Impression batch test", "integration test")
+	nsRes, err := b.CreateNamespace(ctx, slug, "Impression batch test", "integration test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	nsID := nsRes.ID
 	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", nsID) }()
 
 	// Unique synthetic memory ids so memory_utility rows cannot collide with

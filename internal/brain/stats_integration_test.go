@@ -44,10 +44,11 @@ func TestStatsIntegration(t *testing.T) {
 	}
 
 	slug := fmt.Sprintf("/stats-test-%d", time.Now().UnixNano())
-	nsID, err := br.CreateNamespace(ctx, slug, "Stats test", "integration test")
+	nsRes, err := br.CreateNamespace(ctx, slug, "Stats test", "integration test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	nsID := nsRes.ID
 	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", nsID) }()
 
 	exec := func(sql string, args ...any) {

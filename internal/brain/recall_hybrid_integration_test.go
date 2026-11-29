@@ -78,10 +78,11 @@ func TestHybridRecallSurfacesExactIdentifierIntegration(t *testing.T) {
 	}
 
 	slug := fmt.Sprintf("/hybrid-recall-test-%d", time.Now().UnixNano())
-	namespaceID, err := br.CreateNamespace(ctx, slug, "Hybrid recall test", "integration test")
+	nsRes, err := br.CreateNamespace(ctx, slug, "Hybrid recall test", "integration test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	namespaceID := nsRes.ID
 	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", namespaceID) }()
 
 	insertFact := func(content string, vector []float32) int64 {

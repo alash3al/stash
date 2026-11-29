@@ -27,6 +27,21 @@ func TestAdminExpireFactsRequiresNamespace(t *testing.T) {
 	}
 }
 
+func TestAdminMergeNamespaceFlags(t *testing.T) {
+	c := adminMergeNamespaceCommand()
+	have := map[string]bool{}
+	for _, f := range c.Flags {
+		for _, n := range f.Names() {
+			have[n] = true
+		}
+	}
+	for _, n := range []string{"from", "into", "dry-run", "apply"} {
+		if !have[n] {
+			t.Errorf("flag --%s not registered", n)
+		}
+	}
+}
+
 func TestResolveDryRun(t *testing.T) {
 	cases := []struct{ dry, apply, want bool }{
 		{true, false, true},

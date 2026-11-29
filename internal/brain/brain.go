@@ -234,17 +234,29 @@ func likePatternForDescendants(path string) string {
 	return escapeLikePattern(path) + "/%"
 }
 
-// resolveNamespaceID returns the namespace ID for an exact path.
-// Returns ErrNamespaceNotFound if no matching namespace exists.
+// resolveNamespaceID returns the canonical namespace ID for an exact path.
+// Merged namespaces redirect to merged_into. Returns ErrNamespaceNotFound if no slug exists.
 func (b *Brain) resolveNamespaceID(ctx context.Context, path string) (int64, error) {
-	var id int64
-	err := b.pool.QueryRow(ctx,
-		"SELECT id FROM namespaces WHERE slug = $1", path,
-	).Scan(&id)
+	id, err := b.lookupNamespaceRowID(ctx, path)
 	if err != nil {
-		return 0, ErrNamespaceNotFound
+		return 0, err
 	}
-	return id, nil
+	return b.resolveMergedIntoChain(ctx, id)
+}
+
+func (b *Brain) resolveMergedIntoChain(ctx context.Context, startID int64) (int64, error) {
+	id := startID
+	for {
+		var mergedInto *int64
+		err := b.pool.QueryRow(ctx, `SELECT merged_into FROM namespaces WHERE id = $1`, id).Scan(&mergedInto)
+		if err != nil {
+			return 0, fmt.Errorf("resolve merged_into: %w", err)
+		}
+		if mergedInto == nil {
+			return id, nil
+		}
+		id = *mergedInto
+	}
 }
 
 // ResolveNamespaceIDs resolves a list of paths to namespace IDs.
@@ -316,20 +328,34 @@ func (b *Brain) resolveNamespaceIDWithDescendants(ctx context.Context, path stri
 	}
 	defer rows.Close()
 
-	var ids []int64
+	var raw []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			return nil, fmt.Errorf("scan namespace: %w", err)
 		}
-		ids = append(ids, id)
+		raw = append(raw, id)
 	}
-
-	if len(ids) == 0 {
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 {
 		return nil, ErrNamespaceNotFound
 	}
 
-	return ids, rows.Err()
+	seen := make(map[int64]bool, len(raw))
+	var ids []int64
+	for _, id := range raw {
+		canonical, err := b.resolveMergedIntoChain(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if !seen[canonical] {
+			seen[canonical] = true
+			ids = append(ids, canonical)
+		}
+	}
+	return ids, nil
 }
 
 func (b *Brain) Health(ctx context.Context) error {

@@ -165,6 +165,7 @@ func main() {
 				Usage: "Administrative maintenance",
 				Commands: []*cli.Command{
 					adminExpireFactsCommand(),
+					adminMergeNamespaceCommand(),
 				},
 			},
 			{
