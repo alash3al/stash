@@ -35,6 +35,9 @@ type RecallResult struct {
 	// SupersessionDates lists valid_from timestamps for both sides of a subject
 	// conflict when a newer fact supersedes or contradicts an older one.
 	SupersessionDates []string `json:"supersession_dates,omitempty"`
+	// LexicalMatch is true when full-text search surfaced this hit. Survives
+	// hybrid merge and provider rerank so the cosine floor does not drop it.
+	LexicalMatch bool `json:"lexical_match,omitempty"`
 }
 
 // RecallOptions controls the additive learning ledger. Zero-value options keep
@@ -164,11 +167,10 @@ func (b *Brain) RecallWithOptions(ctx context.Context, namespaces []string, quer
 		return RecallResponse{}, fmt.Errorf("fact rows: %w", err)
 	}
 
-	// Search episodes for remaining slots
-	episodeLimit := limit - len(results)
-	if learningEnabled || providerRerankEnabled {
-		episodeLimit = candidateLimit
-	}
+	// Search episodes for remaining slots. On the legacy path (no learning /
+	// provider rerank), weak facts are dropped before budgeting so episodes are
+	// still searched when every fact is below the cosine floor.
+	episodeLimit := episodeFetchLimit(limit, candidateLimit, results, b.config.RecallMinScore, learningEnabled, providerRerankEnabled)
 	if episodeLimit > 0 {
 		epSQL, epArgs, err := b.queries.RecallEpisodes(nsIDs, pgVec, episodeLimit)
 		if err != nil {
@@ -302,6 +304,22 @@ func reportHybridLexicalError(err error) {
 	log.Printf("recall: hybrid lexical augmentation failed, continuing semantic-only: %v", err)
 }
 
+// episodeFetchLimit decides how many episode rows to retrieve alongside facts.
+func episodeFetchLimit(limit, candidateLimit int, facts []RecallResult, minScore float64, learningEnabled, providerRerankEnabled bool) int {
+	if learningEnabled || providerRerankEnabled {
+		return candidateLimit
+	}
+	kept := facts
+	if minScore > 0 {
+		kept, _ = applyRecallMinScore(facts, minScore)
+	}
+	episodeLimit := limit - len(kept)
+	if episodeLimit < 0 {
+		return 0
+	}
+	return episodeLimit
+}
+
 func rerankCandidateCap(limit, configured int) int {
 	if configured <= 0 {
 		configured = defaultRerankCandidateLimit
@@ -369,6 +387,7 @@ func (b *Brain) recallLexicalCandidates(ctx context.Context, nsIDs []int64, quer
 		}
 		result.CreatedAt = createdAt.Format(time.RFC3339)
 		result.RetrievalMode = "hybrid_lexical"
+		result.LexicalMatch = true
 		results = append(results, result)
 	}
 	return results, rows.Err()
@@ -405,8 +424,10 @@ func mergeHybridCandidates(dense, lexical []RecallResult) []RecallResult {
 			if merged[idx].RetrievalMode == "semantic" {
 				merged[idx].RetrievalMode = "semantic+hybrid"
 			}
+			merged[idx].LexicalMatch = true
 			continue
 		}
+		r.LexicalMatch = true
 		byRef[ref] = len(merged)
 		merged = append(merged, r)
 	}

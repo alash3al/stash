@@ -326,6 +326,10 @@ Good: 'user authentication preference'. Bad: 'auth' or 'stuff'.
 When true, request a privacy-preserving recall impression and apply bounded learned utility. The server must also have STASH_RETRIEVAL_LEARNING_ENABLED=true; otherwise recall remains semantic-only and returns no impression_id. Raw query text is not stored. Set false for sensitive one-off reads or an exact semantic-only comparison.
 {{end}}
 
+{{define "recall_response_format"}}
+v2 (default) returns `{results, duplicates_collapsed, below_threshold}`. legacy returns the pre-v2 bare JSON array for consumers not yet on the v2 object.
+{{end}}
+
 {{define "record_recall_feedback_description"}}
 Records whether one memory returned by recall helped the task. This updates retrieval utility only; it never changes fact confidence, validity, contradictions, or canonical truth.
 

@@ -64,7 +64,13 @@ func recallCmd(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	return printJSON(resp)
+	legacy := cmd.Bool("legacy-json")
+	b, err := brain.MarshalRecallJSON(resp, legacy)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(b))
+	return nil
 }
 
 func forgetCmd(ctx context.Context, cmd *cli.Command) error {

@@ -117,8 +117,8 @@ func TestMergeHybridCandidatesDeduplicatesAndPreservesLexicalExactHits(t *testin
 		{ID: 11, Type: "fact", SemanticScore: 0.70, Score: 0.70, RetrievalMode: "semantic"},
 	}
 	lexical := []RecallResult{
-		{ID: 99, Type: "fact", Score: 0.50, RetrievalMode: "hybrid_lexical"},
-		{ID: 11, Type: "fact", Score: 0.25, RetrievalMode: "hybrid_lexical"},
+		{ID: 99, Type: "fact", Score: 0.50, RetrievalMode: "hybrid_lexical", LexicalMatch: true},
+		{ID: 11, Type: "fact", Score: 0.25, RetrievalMode: "hybrid_lexical", LexicalMatch: true},
 	}
 	merged := mergeHybridCandidates(dense, lexical)
 	if len(merged) != 3 {

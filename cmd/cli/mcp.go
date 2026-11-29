@@ -101,6 +101,7 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		mcp.WithString("namespaces", mcp.Description(render("recall_namespaces"))),
 		mcp.WithNumber("limit", mcp.Description(render("limit_param")), mcp.DefaultNumber(10)),
 		mcp.WithBoolean("learn", mcp.Description(render("recall_learn")), mcp.DefaultBool(true)),
+		mcp.WithString("response_format", mcp.Description(render("recall_response_format")), mcp.DefaultString("v2")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		query := request.GetString("query", "")
 		nsRaw := request.GetString("namespaces", "/")
@@ -121,7 +122,11 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 		if err != nil {
 			return nil, err
 		}
-		b, _ := json.Marshal(resp)
+		legacy := strings.EqualFold(request.GetString("response_format", "v2"), "legacy")
+		b, err := brain.MarshalRecallJSON(resp, legacy)
+		if err != nil {
+			return nil, err
+		}
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
 	})
 

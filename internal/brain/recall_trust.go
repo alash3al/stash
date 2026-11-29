@@ -34,7 +34,7 @@ type RecallResponse struct {
 // RRF-fused, provider-reranked, or utility-adjusted and must not be compared to
 // that floor. Lexical-only hybrid hits have no embedding relevance and are exempt.
 func recallRelevanceForFloor(r RecallResult) (float64, bool) {
-	if r.RetrievalMode == "hybrid_lexical" {
+	if r.LexicalMatch || r.RetrievalMode == "hybrid_lexical" {
 		return 0, false
 	}
 	if r.SemanticScore > 0 || strings.HasPrefix(r.RetrievalMode, "semantic") {
@@ -78,7 +78,26 @@ func recallResultTime(r RecallResult) time.Time {
 	return time.Time{}
 }
 
-func dedupeRecallByEmbedding(results []RecallResult, embeddings map[memoryRef][]float32) ([]RecallResult, int) {
+func supersessionPairKeys(pairs []supersessionPair) map[[2]int64]bool {
+	out := make(map[[2]int64]bool, len(pairs))
+	for _, p := range pairs {
+		out[[2]int64{p.OlderID, p.NewerID}] = true
+	}
+	return out
+}
+
+func pairIsPreserved(a, b int64, preserved map[[2]int64]bool) bool {
+	if a == b {
+		return false
+	}
+	older, newer := a, b
+	if older > newer {
+		older, newer = newer, older
+	}
+	return preserved[[2]int64{older, newer}]
+}
+
+func dedupeRecallByEmbedding(results []RecallResult, embeddings map[memoryRef][]float32, preservedPairs map[[2]int64]bool) ([]RecallResult, int) {
 	if len(results) < 2 {
 		return results, 0
 	}
@@ -95,6 +114,10 @@ func dedupeRecallByEmbedding(results []RecallResult, embeddings map[memoryRef][]
 		}
 		for j := i + 1; j < len(results); j++ {
 			if removed[j] {
+				continue
+			}
+			if results[i].Type == "fact" && results[j].Type == "fact" &&
+				pairIsPreserved(results[i].ID, results[j].ID, preservedPairs) {
 				continue
 			}
 			refJ := memoryRef{Type: results[j].Type, ID: results[j].ID}
@@ -126,10 +149,11 @@ func dedupeRecallByEmbedding(results []RecallResult, embeddings map[memoryRef][]
 }
 
 type factRecallMeta struct {
-	ValidFrom *time.Time
-	CreatedAt time.Time
-	Entity    string
-	Property  string
+	NamespaceID int64
+	ValidFrom   *time.Time
+	CreatedAt   time.Time
+	Entity      string
+	Property    string
 }
 
 func (b *Brain) loadRecallEmbeddings(ctx context.Context, results []RecallResult) (map[memoryRef][]float32, error) {
@@ -187,7 +211,7 @@ func (b *Brain) loadFactRecallMeta(ctx context.Context, factIDs []int64) (map[in
 		return map[int64]factRecallMeta{}, nil
 	}
 	rows, err := b.pool.Query(ctx,
-		`SELECT id, COALESCE(entity, ''), COALESCE(property, ''), valid_from, created_at FROM facts WHERE id = ANY($1)`,
+		`SELECT id, namespace_id, COALESCE(entity, ''), COALESCE(property, ''), valid_from, created_at FROM facts WHERE id = ANY($1)`,
 		factIDs,
 	)
 	if err != nil {
@@ -198,7 +222,7 @@ func (b *Brain) loadFactRecallMeta(ctx context.Context, factIDs []int64) (map[in
 	for rows.Next() {
 		var id int64
 		var meta factRecallMeta
-		if err := rows.Scan(&id, &meta.Entity, &meta.Property, &meta.ValidFrom, &meta.CreatedAt); err != nil {
+		if err := rows.Scan(&id, &meta.NamespaceID, &meta.Entity, &meta.Property, &meta.ValidFrom, &meta.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan fact recall meta: %w", err)
 		}
 		out[id] = meta
@@ -297,6 +321,9 @@ func buildSupersessionPairs(factIDs []int64, contradictions []contradictionRow, 
 			if ma.Entity == "" || ma.Property == "" {
 				continue
 			}
+			if ma.NamespaceID != mb.NamespaceID {
+				continue
+			}
 			if ma.Entity == mb.Entity && ma.Property == mb.Property {
 				addPair(a, b)
 			}
@@ -351,16 +378,35 @@ func (b *Brain) applyRecallTrust(ctx context.Context, results []RecallResult, ap
 		return resp, nil
 	}
 
+	var factIDs []int64
+	for _, r := range resp.Results {
+		if r.Type == "fact" {
+			factIDs = append(factIDs, r.ID)
+		}
+	}
+	var preservePairs map[[2]int64]bool
+	if len(factIDs) >= 2 {
+		meta, err := b.loadFactRecallMeta(ctx, factIDs)
+		if err != nil {
+			return RecallResponse{}, err
+		}
+		pairs, err := b.findSupersessionPairs(ctx, factIDs, meta)
+		if err != nil {
+			return RecallResponse{}, err
+		}
+		preservePairs = supersessionPairKeys(pairs)
+	}
+
 	embeddings, err := b.loadRecallEmbeddings(ctx, resp.Results)
 	if err != nil {
 		return RecallResponse{}, err
 	}
-	resp.Results, resp.DuplicatesCollapsed = dedupeRecallByEmbedding(resp.Results, embeddings)
+	resp.Results, resp.DuplicatesCollapsed = dedupeRecallByEmbedding(resp.Results, embeddings, preservePairs)
 	if len(resp.Results) == 0 {
 		return resp, nil
 	}
 
-	var factIDs []int64
+	factIDs = factIDs[:0]
 	for _, r := range resp.Results {
 		if r.Type == "fact" {
 			factIDs = append(factIDs, r.ID)

@@ -12,7 +12,7 @@ func TestApplyRecallMinScoreHybridPathUsesCosineNotRRF(t *testing.T) {
 		{ID: 1, Type: "fact", SemanticScore: 0.012, Score: 0.012, RetrievalMode: "semantic", Content: "weak neighbor"},
 	}
 	lexical := []RecallResult{
-		{ID: 99, Type: "fact", Score: 0.25, RetrievalMode: "hybrid_lexical", Content: "TOL-3942"},
+		{ID: 99, Type: "fact", Score: 0.25, RetrievalMode: "hybrid_lexical", LexicalMatch: true, Content: "TOL-3942"},
 	}
 	merged := mergeHybridCandidates(dense, lexical)
 	if merged[0].Score < 0.05 {
@@ -33,7 +33,7 @@ func TestApplyRecallMinScoreHybridPathUsesCosineNotRRF(t *testing.T) {
 
 	noiseOnly := mergeHybridCandidates(
 		[]RecallResult{{ID: 2, Type: "fact", SemanticScore: 0.012, Score: 0.012, RetrievalMode: "semantic"}},
-		[]RecallResult{{ID: 3, Type: "fact", Score: 0.1, RetrievalMode: "hybrid_lexical"}},
+		[]RecallResult{{ID: 3, Type: "fact", Score: 0.1, RetrievalMode: "hybrid_lexical", LexicalMatch: true}},
 	)
 	out, below = applyRecallMinScore(noiseOnly, DefaultRecallMinScore)
 	if below || len(out) != 1 || out[0].ID != 3 {
@@ -75,7 +75,7 @@ func TestDedupeRecallByEmbeddingKeepsNewestParaphrase(t *testing.T) {
 		{Type: "fact", ID: 1}: {1, 0, 0},
 		{Type: "fact", ID: 2}: {0.99, 0.01, 0},
 	}
-	out, collapsed := dedupeRecallByEmbedding(results, embeddings)
+	out, collapsed := dedupeRecallByEmbedding(results, embeddings, nil)
 	if collapsed != 1 || len(out) != 1 {
 		t.Fatalf("expected one collapsed duplicate, collapsed=%d len=%d", collapsed, len(out))
 	}
@@ -108,9 +108,9 @@ func TestBuildSupersessionPairsOrdersByTimeNotRowOrder(t *testing.T) {
 	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	newT := time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)
 	meta := map[int64]factRecallMeta{
-		1: {ValidFrom: &oldT, Entity: "pricing", Property: "tiers"},
-		2: {ValidFrom: &newT, Entity: "pricing", Property: "tiers"},
-		3: {ValidFrom: &newT, Entity: "other", Property: "x"},
+		1: {NamespaceID: 1, ValidFrom: &oldT, Entity: "pricing", Property: "tiers"},
+		2: {NamespaceID: 1, ValidFrom: &newT, Entity: "pricing", Property: "tiers"},
+		3: {NamespaceID: 2, ValidFrom: &newT, Entity: "pricing", Property: "tiers"},
 	}
 
 	// Contradiction row recorded with inverted columns (old_fact_id is the
@@ -133,11 +133,56 @@ func TestBuildSupersessionPairsOrdersByTimeNotRowOrder(t *testing.T) {
 
 	// Unrelated facts (different entity/property, no row) produce no pair.
 	if got := buildSupersessionPairs([]int64{2, 3}, nil, meta); len(got) != 0 {
-		t.Fatalf("unrelated facts must not pair, got %+v", got)
+		t.Fatalf("same entity/property in different namespaces must not pair, got %+v", got)
 	}
 	// Empty entity/property is not a subject.
 	blank := map[int64]factRecallMeta{5: {ValidFrom: &oldT}, 6: {ValidFrom: &newT}}
 	if got := buildSupersessionPairs([]int64{5, 6}, nil, blank); len(got) != 0 {
 		t.Fatalf("blank entity/property must not pair, got %+v", got)
+	}
+}
+
+func TestApplyRecallMinScorePreservesLexicalMatchAfterProviderRerank(t *testing.T) {
+	// Provider rerank overwrites retrieval_mode; lexical provenance must survive.
+	hit := []RecallResult{{
+		ID: 1, SemanticScore: 0.01, RetrievalMode: "semantic+provider_rerank", LexicalMatch: true,
+	}}
+	out, below := applyRecallMinScore(hit, DefaultRecallMinScore)
+	if below || len(out) != 1 {
+		t.Fatalf("lexical match must exempt floor after rerank, got below=%v %+v", below, out)
+	}
+}
+
+func TestDedupePreservesKnownContradictionPair(t *testing.T) {
+	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	newT := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	results := []RecallResult{
+		{ID: 10, Type: "fact", Score: 0.99, ValidFrom: oldT.Format(time.RFC3339)},
+		{ID: 20, Type: "fact", Score: 0.98, ValidFrom: newT.Format(time.RFC3339)},
+	}
+	embeddings := map[memoryRef][]float32{
+		{Type: "fact", ID: 10}: {1, 0, 0},
+		{Type: "fact", ID: 20}: {0.99, 0.01, 0},
+	}
+	preserved := supersessionPairKeys([]supersessionPair{{OlderID: 10, NewerID: 20}})
+	out, collapsed := dedupeRecallByEmbedding(results, embeddings, preserved)
+	if collapsed != 0 || len(out) != 2 {
+		t.Fatalf("contradiction pair must survive dedupe, collapsed=%d len=%d", collapsed, len(out))
+	}
+}
+
+func TestEpisodeFetchLimitUsesFlooredFactCount(t *testing.T) {
+	weakFacts := []RecallResult{
+		{ID: 1, SemanticScore: 0.01, Score: 0.01, RetrievalMode: "semantic"},
+		{ID: 2, SemanticScore: 0.02, Score: 0.02, RetrievalMode: "semantic"},
+	}
+	got := episodeFetchLimit(10, 50, weakFacts, DefaultRecallMinScore, false, false)
+	if got != 10 {
+		t.Fatalf("all weak facts dropped: episode budget should be full limit, got %d", got)
+	}
+	strongFacts := []RecallResult{{ID: 3, SemanticScore: 0.9, Score: 0.9, RetrievalMode: "semantic"}}
+	got = episodeFetchLimit(10, 50, append(weakFacts, strongFacts...), DefaultRecallMinScore, false, false)
+	if got != 9 {
+		t.Fatalf("one fact survives floor: episode budget should be limit-1, got %d", got)
 	}
 }
