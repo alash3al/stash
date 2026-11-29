@@ -237,15 +237,17 @@ func (b *Brain) ConsolidateByID(ctx context.Context, nsID int64) (ConsolidationR
 // --- Stage 1: Episodes -> Facts ---
 
 // advanceEpisodeCheckpointWithoutConsolidation advances the episode cursor without creating facts
-// (used for telemetry namespaces configured as episode-only).
+// (used for telemetry namespaces configured as episode-only). Unlike FetchEpisodes, it does
+// not stop before NULL-embedding episodes because episode-only namespaces never cluster or
+// backfill embeddings for consolidation — stalling on NULL embeddings would re-read the batch
+// every cycle.
 func (b *Brain) advanceEpisodeCheckpointWithoutConsolidation(ctx context.Context, nsID int64, cp *models.ConsolidationProgress) (read int, errs []string) {
-	sql, args, err := b.queries.FetchEpisodes(nsID, cp.LastEpisodeID, b.config.BatchSize)
-	if err != nil {
-		errs = append(errs, fmt.Sprintf("build fetch episodes: %v", err))
-		return
-	}
-
-	rows, err := b.pool.Query(ctx, sql, args...)
+	rows, err := b.pool.Query(ctx,
+		`SELECT id FROM episodes
+		 WHERE namespace_id = $1 AND deleted_at IS NULL AND id > $2
+		 ORDER BY id LIMIT $3`,
+		nsID, cp.LastEpisodeID, b.consolidationBatchLimit(0),
+	)
 	if err != nil {
 		errs = append(errs, fmt.Sprintf("fetch episodes: %v", err))
 		return
@@ -254,20 +256,8 @@ func (b *Brain) advanceEpisodeCheckpointWithoutConsolidation(ctx context.Context
 
 	var maxID int64
 	for rows.Next() {
-		// Only the id is needed to advance the cursor. embedding/embedding_model
-		// can be NULL (repeat-failure episodes), so scan through pointers: a
-		// value-typed pgvector destination makes NULL a scan error, which would
-		// leave the checkpoint stuck and re-fetch the same batch every cycle.
-		var (
-			id             int64
-			namespaceID    int64
-			content        string
-			embedding      *pgvector.Vector
-			embeddingModel *string
-			occurredAt     time.Time
-			createdAt      time.Time
-		)
-		if err := rows.Scan(&id, &namespaceID, &content, &embedding, &embeddingModel, &occurredAt, &createdAt); err != nil {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
 			errs = append(errs, fmt.Sprintf("scan episode: %v", err))
 			continue
 		}
