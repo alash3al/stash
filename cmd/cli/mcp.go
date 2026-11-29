@@ -244,20 +244,22 @@ func newMCPServer(bc *bootstrap.Context) *server.MCPServer {
 	mcpServer.AddTool(mcp.NewTool("get_context",
 		mcp.WithDescription(render("get_context_description")),
 		mcp.WithString("namespace", mcp.Description(render("context_namespace_param")), mcp.Required()),
+		mcp.WithBoolean("include_expired", mcp.Description(render("get_context_include_expired")), mcp.DefaultBool(false)),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		namespace := request.GetString("namespace", "")
 		if namespace == "" {
 			return nil, fmt.Errorf("namespace is required for context tools")
 		}
+		includeExpired := request.GetBool("include_expired", false)
 		c, err := bc.Brain.GetContext(ctx, namespace)
 		if err != nil {
 			return nil, err
 		}
-		if c == nil {
-			return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: `{"focus": ""}`}}}, nil
+		text, err := marshalGetContextResult(c, includeExpired, time.Now().UTC())
+		if err != nil {
+			return nil, err
 		}
-		b, _ := json.Marshal(c)
-		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(b)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{Type: "text", Text: text}}}, nil
 	})
 
 	mcpServer.AddTool(mcp.NewTool("clear_context",

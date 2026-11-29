@@ -503,6 +503,13 @@ WHAT TO DO WITH RESULTS:
 - Context empty → continue with recall and the current user request
 
 COST OF MISUSE: Calling context globally or by default creates brittle startup behavior. Context is optional and namespace-scoped.
+
+Optional include_expired (default false): when false, expired working context is hidden (empty focus) so agents are not steered by stale focus text. Set true to read the focus plus expired and expires_at for debugging or explicit refresh decisions.
+{{end}}
+
+
+{{define "get_context_include_expired"}}
+When true, return expired working context including focus, expired: true, and expires_at. Default false hides expired context (empty focus).
 {{end}}
 
 
