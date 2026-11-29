@@ -200,8 +200,9 @@ func (r *Runner) Run(ctx context.Context, set *Set, emb embedder.Embedder, colum
 
 // RunWithFloor is Run with the recall relevance floor (STASH_RECALL_MIN_SCORE)
 // applied to each case's top-k, so recall@k can be measured with the floor on
-// and compared with minScore=0. The score is 1 - cosine distance, the same
-// value recall serves as Score. minScore <= 0 disables the floor.
+// and compared with minScore=0. The floor uses 1 - cosine distance — the same
+// semantic_score applyRecallMinScore uses in brain (not utility-adjusted Score).
+// minScore <= 0 disables the floor.
 func (r *Runner) RunWithFloor(ctx context.Context, set *Set, emb embedder.Embedder, column string, k int, minScore float64) (Report, error) {
 	if !AllowedColumns[column] {
 		return Report{}, fmt.Errorf("evals: column %q is not allowed", column)

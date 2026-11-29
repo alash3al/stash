@@ -9,15 +9,15 @@ func TestApplyRecallMinScoreDropsNoiseAndSignalsEmpty(t *testing.T) {
 	// Regression for TS-3963: without a floor, nonsense queries return 0.0002–0.014
 	// cosine hits that agents treat as knowledge.
 	in := []RecallResult{
-		{ID: 1, Score: 0.012, Content: "noise"},
-		{ID: 2, Score: 0.009, Content: "more noise"},
+		{ID: 1, Score: 0.012, SemanticScore: 0.012, Content: "noise"},
+		{ID: 2, Score: 0.009, SemanticScore: 0.009, Content: "more noise"},
 	}
 	out, below := applyRecallMinScore(in, DefaultRecallMinScore)
 	if !below || len(out) != 0 {
 		t.Fatalf("expected below_threshold with empty results, got below=%v len=%d", below, len(out))
 	}
 
-	kept, below := applyRecallMinScore([]RecallResult{{ID: 3, Score: 0.9}}, DefaultRecallMinScore)
+	kept, below := applyRecallMinScore([]RecallResult{{ID: 3, Score: 0.9, SemanticScore: 0.9}}, DefaultRecallMinScore)
 	if below || len(kept) != 1 {
 		t.Fatalf("expected strong hit to survive floor, got below=%v %+v", below, kept)
 	}
@@ -25,6 +25,14 @@ func TestApplyRecallMinScoreDropsNoiseAndSignalsEmpty(t *testing.T) {
 	passThrough, below := applyRecallMinScore(in, 0)
 	if below || len(passThrough) != 2 {
 		t.Fatalf("STASH_RECALL_MIN_SCORE=0 must disable the floor, got below=%v len=%d", below, len(passThrough))
+	}
+}
+
+func TestApplyRecallMinScoreIgnoresUtilityBumpOnWeakSemantic(t *testing.T) {
+	in := []RecallResult{{ID: 1, SemanticScore: 0.04, Score: 0.12, UtilityScore: 0.08, Content: "weak"}}
+	out, below := applyRecallMinScore(in, DefaultRecallMinScore)
+	if !below || len(out) != 0 {
+		t.Fatalf("utility-boosted score must not bypass semantic floor, below=%v len=%d", below, len(out))
 	}
 }
 

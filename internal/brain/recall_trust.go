@@ -32,9 +32,11 @@ func applyRecallMinScore(results []RecallResult, minScore float64) ([]RecallResu
 	if minScore <= 0 || len(results) == 0 {
 		return results, false
 	}
-	filtered := results[:0]
+	filtered := make([]RecallResult, 0, len(results))
 	for _, r := range results {
-		if float64(r.Score) >= minScore {
+		// Floor against semantic relevance (cosine), not utility bumps or rerank
+		// scores — matches the gold eval harness and foundation-audit semantics.
+		if float64(r.SemanticScore) >= minScore {
 			filtered = append(filtered, r)
 		}
 	}
