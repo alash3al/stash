@@ -33,6 +33,18 @@ func (m MemoryRowCounts) Total() int64 {
 	return m.Episodes + m.Facts + m.Relationships
 }
 
+// mergeDestinationMemoryCountOK is the per-merge row preservation check used by
+// ApplyDedupeManifest after each MergeNamespace call.
+func mergeDestinationMemoryCountOK(srcBefore, dstBefore, dstAfter MemoryRowCounts) bool {
+	want := srcBefore.Total() + dstBefore.Total()
+	return dstAfter.Total() == want
+}
+
+// globalMemoryCountOK is the post-manifest global total check in apply mode.
+func globalMemoryCountOK(before, after MemoryRowCounts) bool {
+	return before.Total() == after.Total()
+}
+
 // CountMemoryRows returns global memory row totals used to verify merge safety.
 func (b *Brain) CountMemoryRows(ctx context.Context) (MemoryRowCounts, error) {
 	var c MemoryRowCounts
@@ -119,7 +131,8 @@ func (b *Brain) ApplyDedupeManifest(ctx context.Context, m *DedupeManifest, dryR
 		if err != nil {
 			return report, fmt.Errorf("count %s: %w", pair.Dst, err)
 		}
-		if want := srcBefore.Total() + dstBefore.Total(); dstAfter.Total() != want {
+		if !mergeDestinationMemoryCountOK(srcBefore, dstBefore, dstAfter) {
+			want := srcBefore.Total() + dstBefore.Total()
 			return report, fmt.Errorf("merge %s into %s: destination rows %d, want %d (src %d + dst %d)",
 				pair.Src, pair.Dst, dstAfter.Total(), want, srcBefore.Total(), dstBefore.Total())
 		}
@@ -165,7 +178,7 @@ func (b *Brain) ApplyDedupeManifest(ctx context.Context, m *DedupeManifest, dryR
 		return nil, err
 	}
 	report.After = after
-	if !dryRun && report.Before.Total() != report.After.Total() {
+	if !dryRun && !globalMemoryCountOK(report.Before, report.After) {
 		return report, fmt.Errorf("memory row total changed: before=%d after=%d", report.Before.Total(), report.After.Total())
 	}
 	return report, nil

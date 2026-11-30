@@ -15,6 +15,40 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+func TestMergeDestinationMemoryCountGuard(t *testing.T) {
+	src := MemoryRowCounts{Episodes: 2, Facts: 1, Relationships: 0}
+	dst := MemoryRowCounts{Episodes: 1, Facts: 0, Relationships: 3}
+	afterOK := MemoryRowCounts{Episodes: 3, Facts: 1, Relationships: 3}
+	if !mergeDestinationMemoryCountOK(src, dst, afterOK) {
+		t.Fatal("expected preserved counts to pass guard")
+	}
+	afterBad := MemoryRowCounts{Episodes: 2, Facts: 1, Relationships: 3}
+	if mergeDestinationMemoryCountOK(src, dst, afterBad) {
+		t.Fatal("guard must fail when destination totals drop rows")
+	}
+}
+
+func TestGlobalMemoryCountGuard(t *testing.T) {
+	before := MemoryRowCounts{Episodes: 5, Facts: 2, Relationships: 1}
+	afterOK := before
+	if !globalMemoryCountOK(before, afterOK) {
+		t.Fatal("expected unchanged global total to pass")
+	}
+	afterBad := MemoryRowCounts{Episodes: 4, Facts: 2, Relationships: 1}
+	if globalMemoryCountOK(before, afterBad) {
+		t.Fatal("guard must fail when global total changes")
+	}
+}
+
+func TestCINamespaceAdminTestsRequirePostgresDSN(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		t.Skip("CI guard only runs in GitHub Actions")
+	}
+	if os.Getenv("STASH_TEST_POSTGRES_DSN") == "" {
+		t.Fatal("STASH_TEST_POSTGRES_DSN must be set in CI so namespace dedupe/merge integration tests execute")
+	}
+}
+
 func TestLoadDedupeManifest_SHOP102Valid(t *testing.T) {
 	_, mpath, _, _ := runtime.Caller(0)
 	manifest := filepath.Join(filepath.Dir(mpath), "..", "..", "data", "namespace-dedupe-shop102.json")
