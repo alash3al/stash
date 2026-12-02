@@ -47,10 +47,11 @@ func openEpisodeOnlyTestBrain(t *testing.T, cfg Config) (*Brain, context.Context
 
 func createTestNamespace(t *testing.T, b *Brain, ctx context.Context, slug string) int64 {
 	t.Helper()
-	id, err := b.CreateNamespace(ctx, slug, "test", "integration test")
+	res, err := b.CreateNamespace(ctx, slug, "test", "integration test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := res.ID
 	t.Cleanup(func() { _, _ = b.pool.Exec(context.Background(), "DELETE FROM namespaces WHERE id = $1", id) })
 	return id
 }

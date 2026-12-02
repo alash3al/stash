@@ -142,20 +142,22 @@ func TestApplyDedupeManifestApplyPreservesCountsIntegration(t *testing.T) {
 	dstSlug := fmt.Sprintf("/test-dedupe-dst-%d", stamp)
 	scrubSlug := fmt.Sprintf("/test-dedupe-scrub-%d", stamp)
 
-	srcID, err := b.CreateNamespace(ctx, srcSlug, "src", "source namespace")
+	srcRes, err := b.CreateNamespace(ctx, srcSlug, "src", "source namespace")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dstID, err := b.CreateNamespace(ctx, dstSlug, "dst", "dest namespace")
+	dstRes, err := b.CreateNamespace(ctx, dstSlug, "dst", "dest namespace")
 	if err != nil {
 		t.Fatal(err)
 	}
-	scrubID, err := b.CreateNamespace(ctx, scrubSlug, "scrub", "App live on Cloud Run; leaving Cloudflare Workers/OpenNext/R2 for Cloud Run + GCS.")
+	scrubRes, err := b.CreateNamespace(ctx, scrubSlug, "scrub", "App live on Cloud Run; leaving Cloudflare Workers/OpenNext/R2 for Cloud Run + GCS.")
 	if err != nil {
 		t.Fatal(err)
 	}
+	srcID := srcRes.ID
+	dstID := dstRes.ID
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), "DELETE FROM namespaces WHERE id = ANY($1)", []int64{srcID, dstID, scrubID})
+		_, _ = pool.Exec(context.Background(), "DELETE FROM namespaces WHERE id = ANY($1)", []int64{srcID, dstID, scrubRes.ID})
 	})
 
 	vec := pgvector.NewVector([]float32{1, 0, 0})

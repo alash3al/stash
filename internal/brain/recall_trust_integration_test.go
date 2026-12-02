@@ -38,10 +38,11 @@ func TestRecallTrustFloorAndDedupeIntegration(t *testing.T) {
 	defer br.Close()
 
 	slug := fmt.Sprintf("/recall-trust-%d", time.Now().UnixNano())
-	nsID, err := br.CreateNamespace(ctx, slug, "recall trust", "integration")
+	nsRes, err := br.CreateNamespace(ctx, slug, "recall trust", "integration")
 	if err != nil {
 		t.Fatal(err)
 	}
+	nsID := nsRes.ID
 	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", nsID) }()
 
 	now := time.Now().UTC()
@@ -90,10 +91,11 @@ func TestRecallTrustFloorAndDedupeIntegration(t *testing.T) {
 	}
 	defer brFloor.Close()
 	slug2 := fmt.Sprintf("/recall-trust-floor-%d", time.Now().UnixNano())
-	ns2, err := brFloor.CreateNamespace(ctx, slug2, "floor", "integration")
+	ns2Res, err := brFloor.CreateNamespace(ctx, slug2, "floor", "integration")
 	if err != nil {
 		t.Fatal(err)
 	}
+	ns2 := ns2Res.ID
 	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", ns2) }()
 	if _, err := pool.Exec(ctx,
 		`INSERT INTO facts (namespace_id, content, embedding, embedding_model, confidence, valid_from)
@@ -138,10 +140,11 @@ func TestRecallSupersessionDetectionIntegration(t *testing.T) {
 	defer br.Close()
 
 	slug := fmt.Sprintf("/recall-supersede-%d", time.Now().UnixNano())
-	nsID, err := br.CreateNamespace(ctx, slug, "supersession", "integration")
+	nsRes, err := br.CreateNamespace(ctx, slug, "supersession", "integration")
 	if err != nil {
 		t.Fatal(err)
 	}
+	nsID := nsRes.ID
 	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", nsID) }()
 
 	oldT := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)

@@ -79,8 +79,7 @@ func newMCPServerWithContextReader(bc *bootstrap.Context, ctxReader mcpContextRe
 
 		var created []string
 		for _, ns := range scaffold {
-			_, err := bc.Brain.CreateNamespace(ctx, ns.slug, ns.name, ns.description)
-			if err != nil {
+			if _, err := bc.Brain.CreateNamespace(ctx, ns.slug, ns.name, ns.description); err != nil {
 				return nil, fmt.Errorf("init: create namespace %s: %w", ns.slug, err)
 			}
 			created = append(created, ns.slug)
@@ -341,13 +340,14 @@ func newMCPServerWithContextReader(bc *bootstrap.Context, ctxReader mcpContextRe
 		name := request.GetString("name", slug)
 		description := request.GetString("description", "")
 
-		id, err := bc.Brain.CreateNamespace(ctx, slug, name, description)
+		res, err := bc.Brain.CreateNamespace(ctx, slug, name, description)
 		if err != nil {
 			return nil, err
 		}
+		b, _ := json.Marshal(res)
 		return &mcp.CallToolResult{Content: []mcp.Content{mcp.TextContent{
 			Type: "text",
-			Text: fmt.Sprintf(`{"id": %d, "slug": "%s"}`, id, slug),
+			Text: string(b),
 		}}}, nil
 	})
 

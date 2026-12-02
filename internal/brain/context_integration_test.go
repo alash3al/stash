@@ -37,10 +37,11 @@ func TestGetContextExpiryIntegration(t *testing.T) {
 
 	now := time.Now().UTC()
 	slug := fmt.Sprintf("/context-expiry-test-%d", now.UnixNano())
-	nsID, err := br.CreateNamespace(ctx, slug, "context expiry", "integration")
+	nsRes, err := br.CreateNamespace(ctx, slug, "context expiry", "integration")
 	if err != nil {
 		t.Fatal(err)
 	}
+	nsID := nsRes.ID
 	defer func() { _, _ = pool.Exec(ctx, "DELETE FROM namespaces WHERE id = $1", nsID) }()
 	past := now.Add(-time.Hour)
 	if _, err := pool.Exec(ctx,

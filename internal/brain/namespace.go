@@ -11,9 +11,22 @@ import (
 
 // CreateNamespace creates a new namespace with the given slug, name, and description.
 // Parent namespaces are auto-created with slug as name if they don't exist.
-func (b *Brain) CreateNamespace(ctx context.Context, slug, name, description string) (int64, error) {
+// If the normalized slug collides with an existing namespace, returns that namespace's id and slug.
+func (b *Brain) CreateNamespace(ctx context.Context, slug, name, description string) (CreateNamespaceResult, error) {
 	if err := validatePath(slug); err != nil {
-		return 0, err
+		return CreateNamespaceResult{}, err
+	}
+
+	if existingID, err := b.lookupNamespaceRowID(ctx, slug); err == nil {
+		return b.resolveCanonicalNamespace(ctx, existingID)
+	} else if err != ErrNamespaceNotFound {
+		return CreateNamespaceResult{}, err
+	}
+
+	if existing, found, err := b.findNamespaceByNormalizedKey(ctx, slug); err != nil {
+		return CreateNamespaceResult{}, err
+	} else if found && existing.Slug != slug {
+		return CreateNamespaceResult{ID: existing.ID, Slug: existing.Slug, Created: false}, nil
 	}
 
 	segments := splitPath(slug)
@@ -23,9 +36,9 @@ func (b *Brain) CreateNamespace(ctx context.Context, slug, name, description str
 			"INSERT INTO namespaces (slug, name) VALUES ('/', '/') ON CONFLICT (slug) DO UPDATE SET updated_at = now() RETURNING id",
 		).Scan(&id)
 		if err != nil {
-			return 0, fmt.Errorf("create root namespace: %w", err)
+			return CreateNamespaceResult{}, fmt.Errorf("create root namespace: %w", err)
 		}
-		return id, nil
+		return CreateNamespaceResult{ID: id, Slug: slug, Created: true}, nil
 	}
 
 	currentPath := ""
@@ -42,22 +55,59 @@ func (b *Brain) CreateNamespace(ctx context.Context, slug, name, description str
 
 	var id int64
 	err := b.pool.QueryRow(ctx,
-		"INSERT INTO namespaces (slug, name, description) VALUES ($1, $2, $3) ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = now() RETURNING id",
+		`INSERT INTO namespaces (slug, name, description) VALUES ($1, $2, $3)
+		 ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = now()
+		 RETURNING id`,
 		slug, name, description,
 	).Scan(&id)
 	if err != nil {
-		return 0, fmt.Errorf("create namespace: %w", err)
+		return CreateNamespaceResult{}, fmt.Errorf("create namespace: %w", err)
 	}
-	return id, nil
+	return CreateNamespaceResult{ID: id, Slug: slug, Created: true}, nil
 }
 
-// GetNamespace returns a namespace by slug.
+func (b *Brain) findNamespaceByNormalizedKey(ctx context.Context, slug string) (CreateNamespaceResult, bool, error) {
+	key := NormalizeNamespaceKey(slug)
+	if key == "" {
+		return CreateNamespaceResult{}, false, nil
+	}
+	rows, err := b.pool.Query(ctx, `SELECT id, slug FROM namespaces WHERE merged_into IS NULL`)
+	if err != nil {
+		return CreateNamespaceResult{}, false, fmt.Errorf("list namespaces for normalized key: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var existingSlug string
+		if err := rows.Scan(&id, &existingSlug); err != nil {
+			return CreateNamespaceResult{}, false, fmt.Errorf("scan namespace: %w", err)
+		}
+		if NormalizeNamespaceKey(existingSlug) == key {
+			return CreateNamespaceResult{ID: id, Slug: existingSlug}, true, nil
+		}
+	}
+	return CreateNamespaceResult{}, false, rows.Err()
+}
+
+// GetNamespace returns the canonical namespace for a slug (follows merged_into).
 func (b *Brain) GetNamespace(ctx context.Context, slug string) (*models.Namespace, error) {
+	rowID, err := b.lookupNamespaceRowID(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	canonicalID, err := b.resolveMergedIntoChain(ctx, rowID)
+	if err != nil {
+		return nil, err
+	}
+	return b.getNamespaceByID(ctx, canonicalID)
+}
+
+func (b *Brain) getNamespaceByID(ctx context.Context, id int64) (*models.Namespace, error) {
 	var ns models.Namespace
 	err := b.pool.QueryRow(ctx,
-		"SELECT id, slug, name, description, created_at, updated_at FROM namespaces WHERE slug = $1",
-		slug,
-	).Scan(&ns.ID, &ns.Slug, &ns.Name, &ns.Description, &ns.CreatedAt, &ns.UpdatedAt)
+		"SELECT id, slug, name, description, merged_into, created_at, updated_at FROM namespaces WHERE id = $1",
+		id,
+	).Scan(&ns.ID, &ns.Slug, &ns.Name, &ns.Description, &ns.MergedInto, &ns.CreatedAt, &ns.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNamespaceNotFound
@@ -75,7 +125,7 @@ func (b *Brain) ListNamespaces(ctx context.Context, slugs []string, page Paginat
 
 	if len(slugs) == 0 {
 		rows, err := b.pool.Query(ctx,
-			"SELECT id, slug, name, description, created_at, updated_at FROM namespaces ORDER BY slug LIMIT $1 OFFSET $2",
+			"SELECT id, slug, name, description, merged_into, created_at, updated_at FROM namespaces ORDER BY slug LIMIT $1 OFFSET $2",
 			page.Limit, page.Offset,
 		)
 		if err != nil {
@@ -86,7 +136,7 @@ func (b *Brain) ListNamespaces(ctx context.Context, slugs []string, page Paginat
 		var result []models.Namespace
 		for rows.Next() {
 			var ns models.Namespace
-			if err := rows.Scan(&ns.ID, &ns.Slug, &ns.Name, &ns.Description, &ns.CreatedAt, &ns.UpdatedAt); err != nil {
+			if err := rows.Scan(&ns.ID, &ns.Slug, &ns.Name, &ns.Description, &ns.MergedInto, &ns.CreatedAt, &ns.UpdatedAt); err != nil {
 				return nil, fmt.Errorf("scan namespace: %w", err)
 			}
 			result = append(result, ns)
@@ -100,7 +150,7 @@ func (b *Brain) ListNamespaces(ctx context.Context, slugs []string, page Paginat
 	}
 
 	rows, err := b.pool.Query(ctx,
-		"SELECT id, slug, name, description, created_at, updated_at FROM namespaces WHERE id = ANY($1) ORDER BY slug LIMIT $2 OFFSET $3",
+		"SELECT id, slug, name, description, merged_into, created_at, updated_at FROM namespaces WHERE id = ANY($1) ORDER BY slug LIMIT $2 OFFSET $3",
 		ids, page.Limit, page.Offset,
 	)
 	if err != nil {
@@ -111,7 +161,7 @@ func (b *Brain) ListNamespaces(ctx context.Context, slugs []string, page Paginat
 	var result []models.Namespace
 	for rows.Next() {
 		var ns models.Namespace
-		if err := rows.Scan(&ns.ID, &ns.Slug, &ns.Name, &ns.Description, &ns.CreatedAt, &ns.UpdatedAt); err != nil {
+		if err := rows.Scan(&ns.ID, &ns.Slug, &ns.Name, &ns.Description, &ns.MergedInto, &ns.CreatedAt, &ns.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan namespace: %w", err)
 		}
 		result = append(result, ns)

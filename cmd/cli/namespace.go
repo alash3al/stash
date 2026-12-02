@@ -21,11 +21,11 @@ func namespaceCreateCmd(ctx context.Context, cmd *cli.Command) error {
 	description := cmd.String("description")
 
 	bc := getBootstrap(cmd)
-	id, err := bc.Brain.CreateNamespace(ctx, slug, name, description)
+	res, err := bc.Brain.CreateNamespace(ctx, slug, name, description)
 	if err != nil {
 		return err
 	}
-	return printJSON(map[string]any{"id": id, "slug": slug})
+	return printJSON(res)
 }
 
 func namespaceListCmd(ctx context.Context, cmd *cli.Command) error {

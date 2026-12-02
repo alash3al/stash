@@ -14,6 +14,7 @@ type Namespace struct {
 	Slug        string    `db:"slug"`
 	Name        string    `db:"name"`
 	Description string    `db:"description"`
+	MergedInto  *int64    `db:"merged_into"`
 	CreatedAt   time.Time `db:"created_at"`
 	UpdatedAt   time.Time `db:"updated_at"`
 }
